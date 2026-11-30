@@ -302,3 +302,26 @@ def test_equal_hours_range_is_rejected_and_audio_errors_localize():
     assert "80%" in detail_en
     _, detail_uk, _ = localize_item(item, "uk")
     assert "80 %" in detail_uk
+
+
+def test_qml_visual_regressions():
+    """Regression checks for SegmentBar single-row/balanced layout, layout dot sizing, and toast timer."""
+    from pathlib import Path
+
+    qml_dir = Path(__file__).resolve().parents[1] / "src/dockit/gui/qml"
+
+    seg = (qml_dir / "SegmentBar.qml").read_text(encoding="utf-8")
+    assert "recomputeWidths" in seg and "measurer" in seg
+    assert "evenW >= minNeeded" not in seg
+
+    for name in ("CoolingPage.qml", "SettingsPage.qml", "WelcomePage.qml"):
+        text = (qml_dir / name).read_text(encoding="utf-8")
+        assert "Rectangle { width: 10; height: 10;" not in text
+        assert "width: 8; height: 8; radius: 4" not in text
+
+    main_qml = (qml_dir / "Main.qml").read_text(encoding="utf-8")
+    assert "toastTimer.stop()" in main_qml
+
+    prof_qml = (qml_dir / "ProfilesPage.qml").read_text(encoding="utf-8")
+    assert "enabled: hoursField.validInput" in prof_qml
+

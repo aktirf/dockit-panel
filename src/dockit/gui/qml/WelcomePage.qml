@@ -254,7 +254,7 @@ Rectangle {
                                         id: wizAccRow
                                         anchors.centerIn: parent
                                         spacing: 8
-                                        Rectangle { width: 10; height: 10; radius: 5; color: modelData.hex }
+                                        Rectangle { implicitWidth: 10; implicitHeight: 10; radius: 5; color: modelData.hex }
                                         Txt { text: Theme.tr(modelData.key); font.pixelSize: 13; color: sel ? "#FFFFFF" : Theme.soft }
                                     }
                                     MouseArea {
@@ -394,6 +394,7 @@ Rectangle {
                                 model: welcomeRoot.workingList
                                 delegate: Rectangle {
                                     Layout.fillWidth: true
+                                    Layout.fillHeight: true
                                     Layout.minimumWidth: 0
                                     implicitHeight: wkRow.implicitHeight + 20
                                     radius: 11
@@ -507,6 +508,7 @@ Rectangle {
                                 model: welcomeRoot.unavailList
                                 delegate: Rectangle {
                                     Layout.fillWidth: true
+                                    Layout.fillHeight: true
                                     Layout.minimumWidth: 0
                                     implicitHeight: unRow.implicitHeight + 20
                                     radius: 11

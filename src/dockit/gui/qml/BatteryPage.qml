@@ -64,29 +64,32 @@ PageFrame {
                 columnSpacing: 8
                 rowSpacing: 8
                 Rectangle {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: 54; radius: 10; color: Theme.cardInner
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: Math.max(54, capTileCol.implicitHeight + 16); radius: 10; color: Theme.cardInner
                     ColumnLayout {
+                        id: capTileCol
                         anchors.fill: parent; anchors.margins: 8; spacing: 2
-                        Txt { text: Theme.tr("bat_capacity"); color: Theme.muted; font.pixelSize: 11 }
-                        Txt { text: (d.battery && d.battery.health && d.battery.health !== "—") ? String(d.battery.health) + " %" : "—"; font.family: Theme.mono; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: Theme.tr("bat_capacity"); color: Theme.muted; font.pixelSize: 11 }
+                        Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: (d.battery && d.battery.health && d.battery.health !== "—") ? String(d.battery.health) + " %" : "—"; font.family: Theme.mono; font.pixelSize: 14; font.weight: Font.DemiBold }
                     }
                     Tip { text: Theme.tr("tip_bat_health") }
                 }
                 Rectangle {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: 54; radius: 10; color: Theme.cardInner
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: Math.max(54, cycTileCol.implicitHeight + 16); radius: 10; color: Theme.cardInner
                     ColumnLayout {
+                        id: cycTileCol
                         anchors.fill: parent; anchors.margins: 8; spacing: 2
-                        Txt { text: Theme.tr("bat_cycles"); color: Theme.muted; font.pixelSize: 11 }
-                        Txt { text: (d.battery && d.battery.cycles !== null && d.battery.cycles !== undefined) ? String(d.battery.cycles) : "—"; font.family: Theme.mono; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: Theme.tr("bat_cycles"); color: Theme.muted; font.pixelSize: 11 }
+                        Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: (d.battery && d.battery.cycles !== null && d.battery.cycles !== undefined) ? String(d.battery.cycles) : "—"; font.family: Theme.mono; font.pixelSize: 14; font.weight: Font.DemiBold }
                     }
                     Tip { text: Theme.tr("tip_bat_cycles") }
                 }
                 Rectangle {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: 54; radius: 10; color: Theme.cardInner
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: Math.max(54, pwrTileCol.implicitHeight + 16); radius: 10; color: Theme.cardInner
                     ColumnLayout {
+                        id: pwrTileCol
                         anchors.fill: parent; anchors.margins: 8; spacing: 2
-                        Txt { text: Theme.tr("bat_power"); color: Theme.muted; font.pixelSize: 11 }
-                        Txt { text: (d.battery && d.battery.power && d.battery.power !== "—") ? String(d.battery.power) + " " + Theme.tr("unit_w") : "—"; font.family: Theme.mono; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: Theme.tr("bat_power"); color: Theme.muted; font.pixelSize: 11 }
+                        Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: (d.battery && d.battery.power && d.battery.power !== "—") ? String(d.battery.power) + " " + Theme.tr("unit_w") : "—"; font.family: Theme.mono; font.pixelSize: 14; font.weight: Font.DemiBold }
                     }
                     Tip { text: Theme.tr("tip_bat_power") }
                 }

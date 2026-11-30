@@ -93,7 +93,7 @@ Flickable {
             GridLayout {
                 visible: col.width >= 580
                 Layout.fillWidth: true
-                columns: modesModel.count > 3 ? (col.width >= 760 ? 4 : 2) : 3
+                columns: modesModel.count > 3 ? (col.width >= 900 ? 4 : 2) : 3
                 columnSpacing: 12
                 rowSpacing: 12
 

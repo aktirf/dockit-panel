@@ -442,8 +442,9 @@ PageFrame {
                 model: periphBatModel
                 delegate: Rectangle {
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    implicitHeight: pbatCol.implicitHeight + 22
+                    implicitHeight: pbatCol.implicitHeight + 24
                     radius: 12
                     color: Theme.cardInner
                     border.width: 1
@@ -544,8 +545,9 @@ PageFrame {
                 model: btModel
                 delegate: Rectangle {
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    implicitHeight: btCol.implicitHeight + 22
+                    implicitHeight: btCol.implicitHeight + 24
                     radius: 12
                     color: Theme.cardInner
                     border.width: 1

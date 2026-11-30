@@ -278,9 +278,12 @@ Flickable {
                     id: editorHeaderCard
                     Layout.fillWidth: true
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        spacing: 12
+                        columns: editorHeaderCard.width >= 560 ? 2 : 1
+                        columnSpacing: 12
+                        rowSpacing: 10
+
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -300,35 +303,35 @@ Flickable {
                                 font.pixelSize: 13
                             }
                         }
-                    }
 
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Chip {
-                            visible: !!(page.cur !== null && page.d.scenario === page.cur.id)
-                            kind: page.dirty ? "setup" : "ok"
-                            icon: page.dirty ? "wrench" : "check"
-                            text: page.dirty ? Theme.tr("dirty_chip") : Theme.tr("applied_chip")
-                        }
-                        Btn {
-                            visible: page.cur !== null
-                            primary: !!(page.cur !== null && (page.d.scenario !== page.cur.id || page.dirty))
-                            implicitHeight: 36
-                            text: (page.cur !== null && page.d.scenario === page.cur.id)
-                                  ? (page.dirty ? Theme.tr("apply_changes") : Theme.tr("apply_again"))
-                                  : Theme.tr("apply_now")
-                            onClicked: {
-                                page.dirty = false
-                                backend.setScenario(page.cur.id)
+                        RowLayout {
+                            Layout.alignment: editorHeaderCard.width >= 560 ? (Qt.AlignRight | Qt.AlignVCenter) : Qt.AlignLeft
+                            spacing: 8
+                            Chip {
+                                visible: !!(page.cur !== null && page.d.scenario === page.cur.id)
+                                kind: page.dirty ? "setup" : "ok"
+                                icon: page.dirty ? "wrench" : "check"
+                                text: page.dirty ? Theme.tr("dirty_chip") : Theme.tr("applied_chip")
                             }
-                        }
-                        Btn {
-                            visible: !!(page.cur !== null && page.cur.custom === true)
-                            implicitHeight: 36
-                            text: Theme.tr("delete")
-                            tip: Theme.tr("delete_tip")
-                            onClicked: backend.deleteProfile(page.cur.id)
+                            Btn {
+                                visible: page.cur !== null
+                                primary: !!(page.cur !== null && (page.d.scenario !== page.cur.id || page.dirty))
+                                implicitHeight: 36
+                                text: (page.cur !== null && page.d.scenario === page.cur.id)
+                                      ? (page.dirty ? Theme.tr("apply_changes") : Theme.tr("apply_again"))
+                                      : Theme.tr("apply_now")
+                                onClicked: {
+                                    page.dirty = false
+                                    backend.setScenario(page.cur.id)
+                                }
+                            }
+                            Btn {
+                                visible: !!(page.cur !== null && page.cur.custom === true)
+                                implicitHeight: 36
+                                text: Theme.tr("delete")
+                                tip: Theme.tr("delete_tip")
+                                onClicked: backend.deleteProfile(page.cur.id)
+                            }
                         }
                     }
 
@@ -736,9 +739,13 @@ Flickable {
                                     if (!activeFocus && !validInput)
                                         text = page.curRule ? String(page.curRule.hours || "") : ""
                                 }
-                                onAccepted: page.saveRule(page.curRule.processes, page.curRule.when, page.curRule.idle, undefined, text.trim())
+                                onAccepted: {
+                                    if (validInput)
+                                        page.saveRule(page.curRule.processes, page.curRule.when, page.curRule.idle, undefined, text.trim())
+                                }
                             }
                             Btn {
+                                enabled: hoursField.validInput
                                 text: Theme.tr("apply")
                                 implicitHeight: 38
                                 onClicked: page.saveRule(page.curRule.processes, page.curRule.when, page.curRule.idle, undefined, hoursField.text.trim())

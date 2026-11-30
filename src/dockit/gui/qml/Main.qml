@@ -346,6 +346,8 @@ Window {
                                     }
                                     Txt {
                                         anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.min(implicitWidth, Math.max(32, scenPill.width - 28 - (scenPill.isAuto ? 20 : 0)))
+                                        elide: Text.ElideRight
                                         text: String(model.name || "")
                                         color: scenPill.sel ? "#0B1218" : Theme.soft
                                         font.pixelSize: 13
@@ -643,9 +645,18 @@ Window {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 8
                             visible: !!(d.gpu && d.gpu.holders && d.gpu.holders.length > 0)
-                            Txt { Layout.fillWidth: true; text: Theme.tr("gpu_holders_label"); color: Theme.soft; font.pixelSize: 12 }
-                            Txt { text: (d.gpu && d.gpu.holders) ? d.gpu.holders.join(", ") : ""; color: Theme.warn; font.pixelSize: 12; elide: Text.ElideRight }
+                            Txt { text: Theme.tr("gpu_holders_label"); color: Theme.soft; font.pixelSize: 12 }
+                            Txt {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                horizontalAlignment: Text.AlignRight
+                                text: (d.gpu && d.gpu.holders) ? d.gpu.holders.join(", ") : ""
+                                color: Theme.warn
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
                         }
 
                         Item { Layout.fillHeight: true }
@@ -950,9 +961,12 @@ Window {
     Connections {
         target: backend
         function onToastChanged() {
-            if (backend.toast !== "")
+            if (backend.toast !== "") {
                 toastBox.lastText = backend.toast
-            toastTimer.restart()
+                toastTimer.restart()
+            } else {
+                toastTimer.stop()
+            }
         }
     }
 }
