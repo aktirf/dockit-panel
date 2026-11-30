@@ -82,8 +82,10 @@ Rectangle {
                                    : (stepHover.hovered ? Theme.cardInner : Theme.card)
                             border.width: 1
                             border.color: active ? Theme.accent : (passed ? Qt.rgba(0.298, 0.765, 0.541, 0.45) : Theme.border2)
-                            Behavior on color { ColorAnimation { duration: 160 } }
-                            Behavior on border.color { ColorAnimation { duration: 160 } }
+                            scale: stepMouse.pressed ? 0.96 : 1.0
+                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
                             HoverHandler { id: stepHover }
                             Row {
                                 id: stepPillRow
@@ -110,6 +112,7 @@ Rectangle {
                                 }
                             }
                             MouseArea {
+                                id: stepMouse
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: welcomeRoot.goStep(modelData.idx)

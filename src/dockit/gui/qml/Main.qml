@@ -332,7 +332,10 @@ Window {
                                 color: sel ? Theme.accent : (scenHover.hovered ? Theme.cardInner : Theme.btn)
                                 border.width: 1
                                 border.color: sel ? Theme.accent : (scenHover.hovered ? Theme.accent : Theme.border3)
-                                Behavior on color { ColorAnimation { duration: 150 } }
+                                scale: scenMouse.pressed ? 0.96 : 1.0
+                                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
                                 HoverHandler { id: scenHover }
                                 Row {
                                     id: pillRow
@@ -353,9 +356,11 @@ Window {
                                         color: scenPill.sel ? "#0B1218" : Theme.soft
                                         font.pixelSize: 13
                                         font.weight: scenPill.sel ? Font.DemiBold : Font.Medium
+                                        Behavior on color { ColorAnimation { duration: 150 } }
                                     }
                                 }
                                 MouseArea {
+                                    id: scenMouse
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: backend.setScenario(model.id)

@@ -324,4 +324,9 @@ def test_qml_visual_regressions():
 
     prof_qml = (qml_dir / "ProfilesPage.qml").read_text(encoding="utf-8")
     assert "enabled: hoursField.validInput" in prof_qml
+    assert "profilesEnter" in prof_qml and "tabFade" in prof_qml
+
+    perf_qml = (qml_dir / "PerformancePage.qml").read_text(encoding="utf-8")
+    assert "perfEnter" in perf_qml
+
 

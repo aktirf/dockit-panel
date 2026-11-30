@@ -12,11 +12,14 @@ Rectangle {
     height: implicitHeight
     width: implicitWidth
     radius: 18
-    color: sel ? Theme.accent : Theme.btn
+    color: sel ? Theme.accent : (pillHover.hovered ? Theme.cardInner : Theme.btn)
     border.width: 1
-    border.color: sel ? Theme.accent : Theme.border3
-    Behavior on color { ColorAnimation { duration: 160 } }
-    Behavior on border.color { ColorAnimation { duration: 160 } }
+    border.color: sel ? Theme.accent : (pillHover.hovered ? Theme.accent : Theme.border3)
+    scale: pillMouse.pressed ? 0.96 : 1.0
+    Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+    HoverHandler { id: pillHover }
     Tip { text: root.tip }
 
     Txt {
@@ -29,8 +32,10 @@ Rectangle {
         font.pixelSize: 13
         color: root.sel ? "#0B1218" : Theme.soft
         font.weight: root.sel ? Font.DemiBold : Font.Medium
+        Behavior on color { ColorAnimation { duration: 150 } }
     }
     MouseArea {
+        id: pillMouse
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
