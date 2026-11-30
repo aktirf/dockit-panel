@@ -325,8 +325,9 @@ Window {
                                 id: scenPill
                                 readonly property bool sel: model.id === d.scenario
                                 readonly property bool isAuto: model.id === "auto"
+                                readonly property real maxPillW: parent && parent.width > 0 ? Math.max(76, parent.width) : 320
                                 height: 38
-                                width: parent && parent.width > 0 ? Math.min(pillRow.implicitWidth + 28, Math.max(76, parent.width)) : pillRow.implicitWidth + 28
+                                width: Math.min(pillRow.implicitWidth + 28, maxPillW)
                                 radius: 19
                                 color: sel ? Theme.accent : (scenHover.hovered ? Theme.cardInner : Theme.btn)
                                 border.width: 1
@@ -346,7 +347,7 @@ Window {
                                     }
                                     Txt {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.min(implicitWidth, Math.max(32, scenPill.width - 28 - (scenPill.isAuto ? 20 : 0)))
+                                        width: Math.min(implicitWidth, Math.max(32, scenPill.maxPillW - 28 - (scenPill.isAuto ? 20 : 0)))
                                         elide: Text.ElideRight
                                         text: String(model.name || "")
                                         color: scenPill.sel ? "#0B1218" : Theme.soft
