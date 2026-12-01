@@ -52,6 +52,7 @@ Rectangle {
         anchors.rightMargin: 12
         spacing: 12
         Icon {
+            Layout.alignment: Qt.AlignVCenter
             name: root.icon
             size: 20
             color: root.active ? Theme.accent : Theme.navText
@@ -59,6 +60,7 @@ Rectangle {
         Txt {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            Layout.alignment: Qt.AlignVCenter
             elide: Text.ElideRight
             text: root.text
             color: root.active ? "#FFFFFF" : Theme.navText
