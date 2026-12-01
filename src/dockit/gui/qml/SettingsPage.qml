@@ -163,6 +163,165 @@ PageFrame {
         }
     }
 
+    // Updates, passwordless peripheral profiles & 1-click component installer
+    Card {
+        id: updatesCard
+        Layout.fillWidth: true
+        readonly property var up: (backend && backend.updaterState) ? backend.updaterState : ({})
+        readonly property bool isBusy: !!(up.checking === true || up.installing === true || up.syncingProfiles === true)
+        readonly property bool hasUpdate: !!(up.available === true)
+        readonly property bool restartNeeded: !!(up.restartNeeded === true)
+        readonly property int missingCount: Number(up.missingCount || 0)
+        readonly property int profilesCount: Number(up.profilesCount || 0)
+        readonly property var comps: up.components ? up.components : []
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: Theme.tr("updates_card"); font.pixelSize: 16; font.weight: Font.DemiBold }
+            Chip {
+                visible: updatesCard.restartNeeded || updatesCard.hasUpdate || !!(updatesCard.up.checked === true)
+                kind: updatesCard.restartNeeded ? "ok" : (updatesCard.hasUpdate ? "setup" : "ok")
+                icon: updatesCard.restartNeeded ? "check" : (updatesCard.hasUpdate ? "zap" : "check")
+                text: updatesCard.restartNeeded
+                      ? Theme.tr("updater_restart_chip")
+                      : (updatesCard.hasUpdate
+                         ? Theme.tr("updater_available_chip").replace("{ver}", String(updatesCard.up.latest || ""))
+                         : Theme.tr("updater_up_to_date"))
+            }
+        }
+        Txt {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: Theme.muted
+            font.pixelSize: 13
+            text: Theme.tr("updates_desc")
+        }
+
+        // App update buttons
+        Flow {
+            Layout.fillWidth: true
+            spacing: 8
+            Btn {
+                enabled: !updatesCard.isBusy
+                implicitHeight: 34
+                text: updatesCard.up.checking === true ? Theme.tr("updater_checking") : Theme.tr("updater_check_btn")
+                onClicked: backend.checkUpdates()
+            }
+            Btn {
+                visible: updatesCard.hasUpdate && !!(updatesCard.up.canAutoInstall === true)
+                enabled: !updatesCard.isBusy
+                primary: true
+                implicitHeight: 34
+                text: updatesCard.up.installing === true
+                      ? Theme.tr("updater_installing")
+                      : Theme.tr("updater_update_btn").replace("{ver}", String(updatesCard.up.latest || ""))
+                onClicked: backend.installAppUpdate()
+            }
+            Btn {
+                visible: updatesCard.hasUpdate
+                implicitHeight: 34
+                text: Theme.tr("updater_release_notes_btn")
+                onClicked: backend.openReleasePage()
+            }
+        }
+
+        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+
+        // Passwordless peripheral JSON profile sync
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 2
+                Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: Theme.tr("updater_profiles_title"); font.pixelSize: 14; font.weight: Font.Medium }
+                Txt {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: Theme.muted
+                    font.pixelSize: 12
+                    text: Theme.tr("updater_profiles_sub").replace("{n}", String(updatesCard.profilesCount))
+                }
+            }
+            Btn {
+                enabled: !updatesCard.isBusy
+                implicitHeight: 34
+                text: updatesCard.up.syncingProfiles === true ? Theme.tr("updater_profiles_syncing") : Theme.tr("updater_profiles_btn")
+                onClicked: backend.syncPeripheralProfiles()
+            }
+        }
+
+        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+
+        // Optional / system components
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: Theme.tr("updater_components_title"); font.pixelSize: 14; font.weight: Font.Medium }
+            Btn {
+                visible: updatesCard.missingCount > 0
+                enabled: !updatesCard.isBusy
+                primary: true
+                implicitHeight: 32
+                text: Theme.tr("updater_install_all_btn").replace("{n}", String(updatesCard.missingCount))
+                onClicked: backend.installComponent("all")
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: settingsPage.width >= 680 ? 2 : 1
+            columnSpacing: 10
+            rowSpacing: 10
+            Repeater {
+                model: updatesCard.comps
+                delegate: Rectangle {
+                    id: compTile
+                    required property var modelData
+                    readonly property bool isInstalled: !!(modelData && modelData.installed === true)
+                    readonly property bool canInst: !!(modelData && modelData.canInstall === true)
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    implicitHeight: compRow.implicitHeight + 20
+                    radius: 11
+                    color: Theme.cardInner
+                    border.width: 1
+                    border.color: isInstalled ? Qt.rgba(0.298, 0.765, 0.541, 0.28) : Theme.border2
+
+                    RowLayout {
+                        id: compRow
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 10
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 2
+                            Txt { Layout.fillWidth: true; elide: Text.ElideRight; text: String(compTile.modelData.name || ""); font.pixelSize: 13; font.weight: Font.Medium }
+                            Txt { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: String(compTile.modelData.desc || ""); color: Theme.muted; font.pixelSize: 11 }
+                        }
+                        Chip {
+                            visible: compTile.isInstalled || !compTile.canInst
+                            kind: compTile.isInstalled ? "ok" : "no"
+                            text: compTile.isInstalled ? Theme.tr("updater_installed_chip") : Theme.tr("updater_missing_chip")
+                        }
+                        Btn {
+                            visible: !compTile.isInstalled && compTile.canInst
+                            enabled: !updatesCard.isBusy
+                            implicitHeight: 30
+                            text: Theme.tr("install")
+                            tip: String(compTile.modelData.packages || "")
+                            onClicked: backend.installComponent(String(compTile.modelData.id || ""))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // About card
     Card {
         Layout.fillWidth: true

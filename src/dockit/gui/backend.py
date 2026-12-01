@@ -17,7 +17,7 @@ from collections import deque
 
 from PySide6.QtCore import Property, QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
-from ..core import audio, gpu_amd, hardware, i18n, kbd_backlight, periph_battery, processes, profiles, session_state, sysfs
+from ..core import audio, gpu_amd, hardware, i18n, kbd_backlight, periph_battery, processes, profiles, session_state, sysfs, updater
 from ..core import idle
 from ..core import bluetooth, gpu_power, tuning
 from ..core.cpu import CpuMonitor
@@ -51,10 +51,12 @@ class Backend(QObject):
     logChanged = Signal()
     periphBatteriesChanged = Signal()
     lowBatteryAlert = Signal(str, str)
+    updaterChanged = Signal()
     _snapshot = Signal(object)   # worker thread -> main thread
     _finished = Signal(str)
     _logLoaded = Signal()
     _periphSnapshot = Signal(object, object, object)
+    _updaterDone = Signal(object, str, bool)
 
     PERIPH_POLL_INTERVAL_MS = 60_000
 
@@ -96,12 +98,17 @@ class Backend(QObject):
         self._bt_cache: list[dict] = []
         self._pbat_cache: list[dict] = []
         self._periph_bat_busy = False
+        self._latest_release = None
+        self._updater_busy = False
+        self._updater_state: dict = {}
         self._snapshot.connect(self._apply)
         self._finished.connect(self._done)
         self._logLoaded.connect(self.logChanged)
         self._periphSnapshot.connect(self._apply_periph_batteries)
+        self._updaterDone.connect(self._apply_updater)
         self._timer = QTimer(self)
         self._settings = self._load_settings()
+        self._updater_state = self._initial_updater_state()
         self._welcome_open = not self._settings.get("onboarded", False)
         self._welcome_step = 0
         self._last_scan = None
@@ -118,6 +125,7 @@ class Backend(QObject):
         self._periph_bat_timer.timeout.connect(self._poll_peripheral_batteries)
         self._periph_bat_timer.start()
         self._poll_peripheral_batteries()
+        QTimer.singleShot(5000, self._check_updates_silent)
         self.refresh()
         if session_state.has_saved():
             self._restore_session_on_start()
@@ -338,6 +346,7 @@ class Backend(QObject):
         self._save_settings()
         self.langChanged.emit()
         self.periphBatteriesChanged.emit()
+        self._refresh_updater_labels()
         self._sync_profiles_now()
         self.refresh()
 
@@ -510,6 +519,188 @@ class Backend(QObject):
 
     def _bluetooth_and_periph_batteries(self, lang: str) -> tuple[list, list]:
         return list(self._bt_cache), viewmodel.periph_batteries_view(self._pbat_cache, lang)
+
+    # ---- in-app updates, components, and passwordless peripheral profile sync ----
+    def _initial_updater_state(self) -> dict:
+        lang = self._lang()
+        comps = updater.list_components(lang)
+        missing = [c for c in comps if c["canInstall"]]
+        return {
+            "checking": False,
+            "installing": False,
+            "syncingProfiles": False,
+            "available": False,
+            "current": self.version,
+            "latest": "",
+            "tag": "",
+            "url": f"https://github.com/{updater.REPO}/releases",
+            "notes": "",
+            "canAutoInstall": False,
+            "checked": False,
+            "error": "",
+            "components": comps,
+            "missingCount": len(missing),
+            "profilesCount": len(periph_battery.load_profiles()),
+            "restartNeeded": False,
+        }
+
+    def _refresh_updater_labels(self) -> None:
+        comps = updater.list_components(self._lang())
+        missing = [c for c in comps if c["canInstall"]]
+        self._updater_state = dict(
+            self._updater_state,
+            components=comps,
+            missingCount=len(missing),
+            profilesCount=len(periph_battery.load_profiles()),
+        )
+        self.updaterChanged.emit()
+
+    @Property("QVariantMap", notify=updaterChanged)
+    def updaterState(self) -> dict:
+        return self._updater_state
+
+    @Slot(object, str, bool)
+    def _apply_updater(self, patch, toast_msg: str, repoll_periph: bool) -> None:
+        self._updater_busy = False
+        if self._closing:
+            return
+        if isinstance(patch, dict):
+            self._updater_state = dict(self._updater_state, **patch)
+            self.updaterChanged.emit()
+        if toast_msg:
+            self._say(toast_msg)
+        if repoll_periph:
+            self._poll_peripheral_batteries()
+            self.refresh()
+
+    def _check_updates_silent(self) -> None:
+        if not self._closing and not self._updater_busy:
+            self._run_update_check(silent=True)
+
+    @Slot()
+    def checkUpdates(self) -> None:
+        if self._updater_busy:
+            return
+        self._run_update_check(silent=False)
+
+    def _run_update_check(self, *, silent: bool) -> None:
+        self._updater_busy = True
+        self._updater_state = dict(self._updater_state, checking=True, error="")
+        self.updaterChanged.emit()
+        lang = self._lang()
+        cur_ver = self.version
+
+        def work() -> None:
+            info, data = updater.check_latest_release(cur_ver)
+            if info is not None:
+                self._latest_release = info
+            comps = updater.list_components(lang)
+            missing = [c for c in comps if c["canInstall"]]
+            patch = dict(
+                data,
+                checking=False,
+                checked=not bool(data.get("error")),
+                components=comps,
+                missingCount=len(missing),
+                profilesCount=len(periph_battery.load_profiles()),
+            )
+            toast = ""
+            if not silent:
+                if data.get("error"):
+                    toast = i18n.tr("updater_check_err", lang)
+                elif data.get("available"):
+                    toast = i18n.tr("updater_found_toast", lang, ver=data.get("latest", ""))
+                else:
+                    toast = i18n.tr("updater_up_to_date_toast", lang, ver=cur_ver)
+            self._safe_emit(self._updaterDone, patch, toast, False)
+
+        QThreadPool.globalInstance().start(_PeriphPollTask(work))
+
+    @Slot()
+    def installAppUpdate(self) -> None:
+        if self._updater_busy or self._latest_release is None:
+            return
+        self._updater_busy = True
+        self._updater_state = dict(self._updater_state, installing=True)
+        self.updaterChanged.emit()
+        lang = self._lang()
+        rel = self._latest_release
+        self._say(i18n.tr("updater_downloading_toast", lang, ver=rel.version))
+
+        def work() -> None:
+            ok, msg = updater.install_release(rel, lang=lang)
+            patch = {"installing": False}
+            if ok:
+                patch["available"] = False
+                patch["restartNeeded"] = True
+            self._safe_emit(self._updaterDone, patch, msg, False)
+
+        QThreadPool.globalInstance().start(_PeriphPollTask(work))
+
+    @Slot(str)
+    def installComponent(self, comp_id: str) -> None:
+        if self._updater_busy:
+            return
+        lang = self._lang()
+        comps = updater.list_components(lang)
+        if comp_id == "all":
+            ids = [c["id"] for c in comps if c["canInstall"]]
+        else:
+            ids = [comp_id]
+        if not ids:
+            self._say(i18n.tr("updater_nothing_to_install", lang))
+            return
+
+        self._updater_busy = True
+        self._updater_state = dict(self._updater_state, installing=True)
+        self.updaterChanged.emit()
+        self._say(i18n.tr("toast_install_started", lang))
+
+        def work() -> None:
+            ok, msg = updater.install_components(ids, lang=lang)
+            new_comps = updater.list_components(lang)
+            missing = [c for c in new_comps if c["canInstall"]]
+            patch = {
+                "installing": False,
+                "components": new_comps,
+                "missingCount": len(missing),
+            }
+            self._safe_emit(self._updaterDone, patch, msg, ok)
+
+        QThreadPool.globalInstance().start(_PeriphPollTask(work))
+
+    @Slot()
+    def syncPeripheralProfiles(self) -> None:
+        if self._updater_busy:
+            return
+        self._updater_busy = True
+        self._updater_state = dict(self._updater_state, syncingProfiles=True)
+        self.updaterChanged.emit()
+        lang = self._lang()
+
+        def work() -> None:
+            res = updater.sync_peripheral_profiles()
+            patch = {
+                "syncingProfiles": False,
+                "profilesCount": int(res.get("total", 0)),
+            }
+            if not res.get("ok"):
+                toast = i18n.tr("updater_profiles_err", lang)
+            elif res.get("updated", 0) > 0:
+                toast = i18n.tr("updater_profiles_updated", lang, n=res["updated"])
+            else:
+                toast = i18n.tr("updater_profiles_latest", lang, total=res.get("total", 0))
+            self._safe_emit(self._updaterDone, patch, toast, bool(res.get("ok")))
+
+        QThreadPool.globalInstance().start(_PeriphPollTask(work))
+
+    @Slot()
+    def openReleasePage(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        url = str(self._updater_state.get("url") or f"https://github.com/{updater.REPO}/releases")
+        if updater.is_allowed_url(url):
+            QDesktopServices.openUrl(QUrl(url))
 
     @Property(str, notify=logChanged)
     def logText(self) -> str:
