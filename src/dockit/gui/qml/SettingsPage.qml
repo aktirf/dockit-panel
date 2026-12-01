@@ -149,7 +149,7 @@ PageFrame {
                         id: accentRow
                         anchors.centerIn: parent
                         spacing: 8
-                        Rectangle { width: 10; height: 10; radius: 5; color: modelData.hex }
+                        Rectangle { implicitWidth: 10; implicitHeight: 10; radius: 5; color: modelData.hex }
                         Txt { text: Theme.tr(modelData.key); font.pixelSize: 13; color: sel ? "#FFFFFF" : Theme.soft }
                     }
                     MouseArea {

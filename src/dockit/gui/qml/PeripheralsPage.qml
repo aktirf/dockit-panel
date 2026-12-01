@@ -84,9 +84,14 @@ PageFrame {
                 implicitWidth: 38
                 implicitHeight: 38
                 radius: 10
-                color: periphPage.audioMuted ? Qt.rgba(1.0, 0.478, 0.478, 0.16) : Theme.btn
+                color: periphPage.audioMuted ? Qt.rgba(1.0, 0.478, 0.478, 0.16) : (muteHover.hovered ? Theme.cardInner : Theme.btn)
                 border.width: 1
-                border.color: periphPage.audioMuted ? Theme.err : Theme.border3
+                border.color: periphPage.audioMuted ? Theme.err : (muteHover.hovered ? Theme.accent : Theme.border3)
+                scale: muteMouse.pressed ? 0.94 : 1.0
+                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                HoverHandler { id: muteHover }
                 Icon {
                     anchors.centerIn: parent
                     name: periphPage.audioMuted ? "volumeMute" : "speaker"
@@ -94,6 +99,7 @@ PageFrame {
                     color: periphPage.audioMuted ? Theme.err : Theme.soft
                 }
                 MouseArea {
+                    id: muteMouse
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: backend.toggleMuteOutput()
@@ -380,6 +386,7 @@ PageFrame {
                         color: Theme.cardInner
                         border.width: 1
                         border.color: kbdHexInput.activeFocus ? Theme.accent : Theme.border2
+                        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
                     }
                     onAccepted: {
                         if (/^#[0-9a-fA-F]{6}$/.test(text.trim())) {
@@ -442,8 +449,9 @@ PageFrame {
                 model: periphBatModel
                 delegate: Rectangle {
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    implicitHeight: pbatCol.implicitHeight + 22
+                    implicitHeight: pbatCol.implicitHeight + 24
                     radius: 12
                     color: Theme.cardInner
                     border.width: 1
@@ -544,8 +552,9 @@ PageFrame {
                 model: btModel
                 delegate: Rectangle {
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    implicitHeight: btCol.implicitHeight + 22
+                    implicitHeight: btCol.implicitHeight + 24
                     radius: 12
                     color: Theme.cardInner
                     border.width: 1

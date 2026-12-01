@@ -127,7 +127,7 @@ PageFrame {
                         anchors.rightMargin: 12
                         spacing: 10
                         Rectangle {
-                            width: 8; height: 8; radius: 4
+                            implicitWidth: 8; implicitHeight: 8; radius: 4
                             color: model.hot ? Theme.err : Theme.tempColor(model.value)
                         }
                         Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: model.name; color: Theme.soft; font.pixelSize: 13 }

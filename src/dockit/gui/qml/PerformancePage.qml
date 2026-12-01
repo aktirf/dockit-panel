@@ -64,6 +64,14 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
+    transform: Translate { id: perfSlide; y: 0 }
+    onVisibleChanged: if (visible) perfEnter.restart()
+    ParallelAnimation {
+        id: perfEnter
+        NumberAnimation { target: page; property: "opacity"; from: 0.0; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { target: perfSlide; property: "y"; from: 10; to: 0; duration: 220; easing.type: Easing.OutCubic }
+    }
+
     ColumnLayout {
         id: col
         width: Math.min(Math.max(200, page.width - page.sidePad * 2), 1020)
@@ -93,7 +101,7 @@ Flickable {
             GridLayout {
                 visible: col.width >= 580
                 Layout.fillWidth: true
-                columns: modesModel.count > 3 ? (col.width >= 760 ? 4 : 2) : 3
+                columns: modesModel.count > 3 ? (col.width >= 900 ? 4 : 2) : 3
                 columnSpacing: 12
                 rowSpacing: 12
 
@@ -107,11 +115,14 @@ Flickable {
                         Layout.minimumWidth: 0
                         implicitHeight: tileCol.implicitHeight + 28
                         radius: 14
-                        color: sel ? "#192634" : Theme.cardInner
+                        color: sel ? "#192634" : (modeHover.hovered ? Theme.card : Theme.cardInner)
                         border.width: 1
-                        border.color: sel ? Theme.accent : Theme.border2
-                        Behavior on color { ColorAnimation { duration: 180 } }
-                        Behavior on border.color { ColorAnimation { duration: 180 } }
+                        border.color: sel ? Theme.accent : (modeHover.hovered ? Theme.border3 : Theme.border2)
+                        scale: modeMouse.pressed ? 0.98 : 1.0
+                        Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                        HoverHandler { id: modeHover }
 
                         ColumnLayout {
                             id: tileCol
@@ -152,6 +163,7 @@ Flickable {
                             }
                         }
                         MouseArea {
+                            id: modeMouse
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: backend.setMode(model.id)

@@ -325,13 +325,17 @@ Window {
                                 id: scenPill
                                 readonly property bool sel: model.id === d.scenario
                                 readonly property bool isAuto: model.id === "auto"
+                                readonly property real maxPillW: parent && parent.width > 0 ? Math.max(76, parent.width) : 320
                                 height: 38
-                                width: parent && parent.width > 0 ? Math.min(pillRow.implicitWidth + 28, Math.max(76, parent.width)) : pillRow.implicitWidth + 28
+                                width: Math.min(pillRow.implicitWidth + 28, maxPillW)
                                 radius: 19
                                 color: sel ? Theme.accent : (scenHover.hovered ? Theme.cardInner : Theme.btn)
                                 border.width: 1
                                 border.color: sel ? Theme.accent : (scenHover.hovered ? Theme.accent : Theme.border3)
-                                Behavior on color { ColorAnimation { duration: 150 } }
+                                scale: scenMouse.pressed ? 0.96 : 1.0
+                                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
                                 HoverHandler { id: scenHover }
                                 Row {
                                     id: pillRow
@@ -346,13 +350,17 @@ Window {
                                     }
                                     Txt {
                                         anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.min(implicitWidth, Math.max(32, scenPill.maxPillW - 28 - (scenPill.isAuto ? 20 : 0)))
+                                        elide: Text.ElideRight
                                         text: String(model.name || "")
                                         color: scenPill.sel ? "#0B1218" : Theme.soft
                                         font.pixelSize: 13
                                         font.weight: scenPill.sel ? Font.DemiBold : Font.Medium
+                                        Behavior on color { ColorAnimation { duration: 150 } }
                                     }
                                 }
                                 MouseArea {
+                                    id: scenMouse
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: backend.setScenario(model.id)
@@ -643,9 +651,18 @@ Window {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 8
                             visible: !!(d.gpu && d.gpu.holders && d.gpu.holders.length > 0)
-                            Txt { Layout.fillWidth: true; text: Theme.tr("gpu_holders_label"); color: Theme.soft; font.pixelSize: 12 }
-                            Txt { text: (d.gpu && d.gpu.holders) ? d.gpu.holders.join(", ") : ""; color: Theme.warn; font.pixelSize: 12; elide: Text.ElideRight }
+                            Txt { text: Theme.tr("gpu_holders_label"); color: Theme.soft; font.pixelSize: 12 }
+                            Txt {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                horizontalAlignment: Text.AlignRight
+                                text: (d.gpu && d.gpu.holders) ? d.gpu.holders.join(", ") : ""
+                                color: Theme.warn
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
                         }
 
                         Item { Layout.fillHeight: true }
@@ -950,9 +967,12 @@ Window {
     Connections {
         target: backend
         function onToastChanged() {
-            if (backend.toast !== "")
+            if (backend.toast !== "") {
                 toastBox.lastText = backend.toast
-            toastTimer.restart()
+                toastTimer.restart()
+            } else {
+                toastTimer.stop()
+            }
         }
     }
 }

@@ -136,6 +136,21 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
+    transform: Translate { id: profilesSlide; y: 0 }
+    onVisibleChanged: if (visible) profilesEnter.restart()
+    onTabChanged: tabFade.restart()
+    ParallelAnimation {
+        id: profilesEnter
+        NumberAnimation { target: page; property: "opacity"; from: 0.0; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
+        NumberAnimation { target: profilesSlide; property: "y"; from: 10; to: 0; duration: 220; easing.type: Easing.OutCubic }
+    }
+    ParallelAnimation {
+        id: tabFade
+        NumberAnimation { target: settingsTabCard; property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+        NumberAnimation { target: rulesTabCard; property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+        NumberAnimation { target: fallbackCard; property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+    }
+
     ColumnLayout {
         id: content
         width: Math.min(Math.max(200, page.width - page.sidePad * 2), 1020)
@@ -188,6 +203,7 @@ Flickable {
                             color: Theme.cardInner
                             border.width: 1
                             border.color: newName.activeFocus ? Theme.accent : Theme.border2
+                            Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         }
                         onAccepted: { backend.createProfile(text); text = "" }
                     }
@@ -209,21 +225,26 @@ Flickable {
                         Layout.fillWidth: true
                         implicitHeight: 68
                         radius: 12
-                        color: sel ? "#1B2938" : Theme.cardInner
+                        color: sel ? "#1B2938" : (profHover.hovered ? Theme.card : Theme.cardInner)
                         border.width: 1
-                        border.color: sel ? Theme.accent : Theme.border2
-                        Behavior on color { ColorAnimation { duration: 150 } }
-                        Behavior on border.color { ColorAnimation { duration: 150 } }
+                        border.color: sel ? Theme.accent : (profHover.hovered ? Theme.border3 : Theme.border2)
+                        scale: profMouse.pressed ? 0.98 : 1.0
+                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                        HoverHandler { id: profHover }
 
                         Rectangle {
-                            visible: profCard.sel
                             width: 3
-                            height: parent.height - 20
+                            height: profCard.sel ? (parent.height - 20) : 0
                             radius: 2
                             anchors.left: parent.left
                             anchors.leftMargin: 4
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.accent
+                            opacity: profCard.sel ? 1 : 0
+                            Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                         }
 
                         RowLayout {
@@ -258,6 +279,7 @@ Flickable {
                             }
                         }
                         MouseArea {
+                            id: profMouse
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: page.selId = model.id
@@ -278,9 +300,12 @@ Flickable {
                     id: editorHeaderCard
                     Layout.fillWidth: true
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        spacing: 12
+                        columns: editorHeaderCard.width >= 560 ? 2 : 1
+                        columnSpacing: 12
+                        rowSpacing: 10
+
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
@@ -300,35 +325,35 @@ Flickable {
                                 font.pixelSize: 13
                             }
                         }
-                    }
 
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Chip {
-                            visible: !!(page.cur !== null && page.d.scenario === page.cur.id)
-                            kind: page.dirty ? "setup" : "ok"
-                            icon: page.dirty ? "wrench" : "check"
-                            text: page.dirty ? Theme.tr("dirty_chip") : Theme.tr("applied_chip")
-                        }
-                        Btn {
-                            visible: page.cur !== null
-                            primary: !!(page.cur !== null && (page.d.scenario !== page.cur.id || page.dirty))
-                            implicitHeight: 36
-                            text: (page.cur !== null && page.d.scenario === page.cur.id)
-                                  ? (page.dirty ? Theme.tr("apply_changes") : Theme.tr("apply_again"))
-                                  : Theme.tr("apply_now")
-                            onClicked: {
-                                page.dirty = false
-                                backend.setScenario(page.cur.id)
+                        RowLayout {
+                            Layout.alignment: editorHeaderCard.width >= 560 ? (Qt.AlignRight | Qt.AlignVCenter) : Qt.AlignLeft
+                            spacing: 8
+                            Chip {
+                                visible: !!(page.cur !== null && page.d.scenario === page.cur.id)
+                                kind: page.dirty ? "setup" : "ok"
+                                icon: page.dirty ? "wrench" : "check"
+                                text: page.dirty ? Theme.tr("dirty_chip") : Theme.tr("applied_chip")
                             }
-                        }
-                        Btn {
-                            visible: !!(page.cur !== null && page.cur.custom === true)
-                            implicitHeight: 36
-                            text: Theme.tr("delete")
-                            tip: Theme.tr("delete_tip")
-                            onClicked: backend.deleteProfile(page.cur.id)
+                            Btn {
+                                visible: page.cur !== null
+                                primary: !!(page.cur !== null && (page.d.scenario !== page.cur.id || page.dirty))
+                                implicitHeight: 36
+                                text: (page.cur !== null && page.d.scenario === page.cur.id)
+                                      ? (page.dirty ? Theme.tr("apply_changes") : Theme.tr("apply_again"))
+                                      : Theme.tr("apply_now")
+                                onClicked: {
+                                    page.dirty = false
+                                    backend.setScenario(page.cur.id)
+                                }
+                            }
+                            Btn {
+                                visible: !!(page.cur !== null && page.cur.custom === true)
+                                implicitHeight: 36
+                                text: Theme.tr("delete")
+                                tip: Theme.tr("delete_tip")
+                                onClicked: backend.deleteProfile(page.cur.id)
+                            }
                         }
                     }
 
@@ -579,6 +604,7 @@ Flickable {
                                     color: Theme.panel
                                     border.width: 1
                                     border.color: nameField.activeFocus ? Theme.accent : Theme.border2
+                                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
                                 }
                                 onAccepted: { page.addProgram(text); text = "" }
                             }
@@ -731,14 +757,19 @@ Flickable {
                                     color: Theme.panel
                                     border.width: 1
                                     border.color: !hoursField.validInput ? Theme.err : (hoursField.activeFocus ? Theme.accent : Theme.border2)
+                                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
                                 }
                                 onActiveFocusChanged: {
                                     if (!activeFocus && !validInput)
                                         text = page.curRule ? String(page.curRule.hours || "") : ""
                                 }
-                                onAccepted: page.saveRule(page.curRule.processes, page.curRule.when, page.curRule.idle, undefined, text.trim())
+                                onAccepted: {
+                                    if (validInput)
+                                        page.saveRule(page.curRule.processes, page.curRule.when, page.curRule.idle, undefined, text.trim())
+                                }
                             }
                             Btn {
+                                enabled: hoursField.validInput
                                 text: Theme.tr("apply")
                                 implicitHeight: 38
                                 onClicked: page.saveRule(page.curRule.processes, page.curRule.when, page.curRule.idle, undefined, hoursField.text.trim())
