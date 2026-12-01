@@ -196,18 +196,26 @@ _PERIPH_BAT_STATUS = {
     "charging": "periph_bat_charging",
     "full": "periph_bat_full",
     "discharging": "periph_bat_discharging",
+    "sleeping": "periph_bat_sleeping",
 }
 
 _PERIPH_BAT_SOURCE = {
     "upower": "UPower",
     "sysfs": "HID / sysfs",
     "headsetcontrol": "HeadsetControl",
+    "hidraw": "HID",
     "bluetooth": "Bluetooth",
+}
+
+_PERIPH_TRANSPORT_BADGE = {
+    "bluetooth": "BT",
+    "dongle": "2.4G",
+    "usb": "USB",
 }
 
 
 def periph_batteries_view(items: list[dict] | None, lang: str = "ru") -> list[dict]:
-    """Localized list of wireless peripheral batteries for PeripheralsPage."""
+    """Localized list of peripheral batteries for Overview, PeripheralsPage, and Tray."""
     out: list[dict] = []
     for item in items or []:
         pct = item.get("percent")
@@ -216,12 +224,21 @@ def periph_batteries_view(items: list[dict] | None, lang: str = "ru") -> list[di
         st_key = _PERIPH_BAT_STATUS.get(st, "")
         status_text = i18n.tr(st_key, lang) if st_key else ""
         src = str(item.get("source") or "")
+        cat = str(item.get("category") or item.get("kind") or "device")
+        transport = str(item.get("transport") or ("bluetooth" if src == "bluetooth" else "usb"))
         out.append({
+            "id": str(item.get("id") or item.get("name") or ""),
             "name": str(item.get("name") or ""),
             "percent": pct_int,
+            "status": st,
             "charging": st == "charging",
+            "sleeping": st == "sleeping",
+            "full": st == "full",
             "statusText": status_text,
-            "kind": str(item.get("kind") or "device"),
+            "category": cat,
+            "kind": cat,
+            "transport": transport,
+            "transportBadge": _PERIPH_TRANSPORT_BADGE.get(transport, transport.upper()),
             "source": _PERIPH_BAT_SOURCE.get(src, src),
             "level": str(item.get("level") or ""),
         })

@@ -27,6 +27,11 @@ Window {
     SyncModel { id: countsModel }
     SyncModel { id: featuresModel }
     SyncModel { id: journalModel }
+    SyncModel { id: overviewPeriphBatModel }
+    function syncPeriphBats() {
+        var list = (backend && backend.peripheralBatteries) ? backend.peripheralBatteries : (d.periphBatteries || [])
+        overviewPeriphBatModel.sync(list)
+    }
     function syncAll() {
         modesModel.sync(d.modes)
         scenariosModel.sync(d.scenarios)
@@ -34,6 +39,7 @@ Window {
         countsModel.sync(d.counts)
         featuresModel.sync(d.features)
         journalModel.sync(d.journal)
+        syncPeriphBats()
     }
     function syncAccent() {
         if (backend && backend.accentColor)
@@ -43,11 +49,21 @@ Window {
         if (backend && backend.t)
             Theme.t = backend.t
     }
+    function periphIcon(category) {
+        var k = String(category || "").toLowerCase()
+        if (k === "mouse") return "mouse"
+        if (k === "keyboard") return "keyboard"
+        if (k === "headset") return "headphones"
+        if (k === "gamepad") return "gamepad"
+        if (k === "bluetooth") return "bluetooth"
+        return "app"
+    }
     Connections {
         target: backend
         function onStateChanged() { win.syncAll() }
         function onSettingsChanged() { win.syncAccent() }
-        function onLangChanged() { win.syncLang() }
+        function onLangChanged() { win.syncLang(); win.syncPeriphBats() }
+        function onPeriphBatteriesChanged() { win.syncPeriphBats() }
     }
     Component.onCompleted: { syncAll(); syncAccent(); syncLang() }
     readonly property int problems: d.features ? d.features.filter(function (f) { return f.status !== "ok" }).length : 0
@@ -838,6 +854,146 @@ Window {
                             implicitHeight: 32
                             text: Theme.tr("open_kbd_color")
                             onClicked: win.page = "peripherals"
+                        }
+                    }
+                }
+
+                // 5b. Compact wireless/USB peripheral batteries strip (auto-hides when empty)
+                Card {
+                    id: overviewPeriphBatCard
+                    visible: overviewPeriphBatModel.count > 0
+                    Layout.fillWidth: true
+                    pad: 16
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Icon { name: "battery"; size: 17; color: Theme.accent }
+                        Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: Theme.tr("periph_bat_title"); font.pixelSize: 16; font.weight: Font.DemiBold }
+                        Chip {
+                            kind: "ok"
+                            text: Theme.tr("periph_bat_count").replace("{n}", String(overviewPeriphBatModel.count))
+                        }
+                        Btn {
+                            implicitHeight: 30
+                            text: Theme.tr("open_peripherals")
+                            onClicked: win.page = "peripherals"
+                        }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: content.width >= 660 ? 2 : 1
+                        columnSpacing: 12
+                        rowSpacing: 10
+
+                        Repeater {
+                            model: overviewPeriphBatModel
+                            delegate: Rectangle {
+                                id: ovPbatTile
+                                readonly property bool isCharging: !!(model.charging === true)
+                                readonly property bool isSleeping: !!(model.sleeping === true)
+                                readonly property int pct: model.percent !== undefined && model.percent !== null ? Number(model.percent) : -1
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumWidth: 0
+                                implicitHeight: ovPbatCol.implicitHeight + 22
+                                radius: 12
+                                color: Theme.cardInner
+                                border.width: 1
+                                border.color: isCharging ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.border2
+                                opacity: isSleeping ? 0.78 : 1.0
+
+                                ColumnLayout {
+                                    id: ovPbatCol
+                                    anchors.fill: parent
+                                    anchors.margins: 11
+                                    spacing: 7
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+                                        Rectangle {
+                                            implicitWidth: 30
+                                            implicitHeight: 30
+                                            radius: 8
+                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                name: win.periphIcon(model.category || model.kind)
+                                                size: 15
+                                                color: ovPbatTile.isSleeping ? Theme.muted : Theme.accent
+                                            }
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            spacing: 2
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 6
+                                                Txt {
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    elide: Text.ElideRight
+                                                    text: String(model.name || "")
+                                                    font.pixelSize: 13
+                                                    font.weight: Font.Medium
+                                                }
+                                                Rectangle {
+                                                    visible: String(model.transportBadge || "") !== ""
+                                                    implicitWidth: ovTrLbl.implicitWidth + 10
+                                                    implicitHeight: 18
+                                                    radius: 6
+                                                    color: Theme.btn
+                                                    border.width: 1
+                                                    border.color: Theme.border3
+                                                    Txt {
+                                                        id: ovTrLbl
+                                                        anchors.centerIn: parent
+                                                        text: String(model.transportBadge || "")
+                                                        font.family: Theme.mono
+                                                        font.pixelSize: 10
+                                                        font.weight: Font.DemiBold
+                                                        color: Theme.soft
+                                                    }
+                                                }
+                                            }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 5
+                                                Icon {
+                                                    visible: ovPbatTile.isCharging || ovPbatTile.isSleeping
+                                                    name: ovPbatTile.isCharging ? "zap" : "clock"
+                                                    size: 11
+                                                    color: ovPbatTile.isCharging ? Theme.accent : Theme.muted
+                                                }
+                                                Txt {
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    elide: Text.ElideRight
+                                                    font.pixelSize: 11
+                                                    color: ovPbatTile.isCharging ? Theme.accent : Theme.muted
+                                                    text: String(model.statusText || "")
+                                                }
+                                            }
+                                        }
+                                        Txt {
+                                            text: ovPbatTile.pct >= 0 ? (ovPbatTile.pct + " %") : (model.level ? String(model.level) : Theme.tr("bt_bat_unknown"))
+                                            font.family: Theme.mono
+                                            font.pixelSize: 14
+                                            font.weight: Font.DemiBold
+                                            color: ovPbatTile.isCharging ? Theme.accent : (ovPbatTile.isSleeping ? Theme.muted : (ovPbatTile.pct >= 0 ? Theme.batteryColor(ovPbatTile.pct) : Theme.muted))
+                                        }
+                                    }
+                                    Bar {
+                                        visible: ovPbatTile.pct >= 0
+                                        Layout.fillWidth: true
+                                        implicitHeight: 5
+                                        value: ovPbatTile.pct >= 0 ? ovPbatTile.pct : 0
+                                        fill: ovPbatTile.isCharging ? Theme.accent : (ovPbatTile.isSleeping ? Theme.muted : Theme.batteryColor(ovPbatTile.pct))
+                                    }
+                                }
+                            }
                         }
                     }
                 }

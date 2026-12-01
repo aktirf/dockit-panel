@@ -120,6 +120,20 @@ when = "battery"
 | **X11 (i3, XFCE и др.)** | `xrandr` | — | `exec --no-startup-id dockit gui` |
 | **GNOME** | частично | — | автоматически (`~/.config/autostart`) |
 
+## Мониторинг заряда периферии (опциональные зависимости)
+
+DOCKIT опрашивает заряд беспроводной и USB-периферии (мыши, гарнитуры, клавиатуры, геймпады) раз в 60 секунд в фоне — даже когда окно свёрнуто в трей — с помощью трёхуровневого конвейера:
+
+1. **Linux `sysfs` и `UPower`** — работает из коробки без доп. пакетов (Bluetooth, Logitech HID++, геймпады DualSense/Xbox, Wacom).
+2. **`headsetcontrol` (опционально)** — установите `headsetcontrol`, чтобы видеть заряд игровых гарнитур по 2.4 ГГц донглу и USB (EPOS H3PRO Hybrid, SteelSeries, Corsair, HyperX и др.).
+3. **Прямой опрос `/dev/hidraw*` по JSON-профилям (опционально)** — установите `python-hidapi` (или `pip install hidapi`) и правило udev `data/udev/60-dockit-peripherals.rules` (`TAG+="uaccess"`, ставится автоматически скриптом `scripts/install-dev.sh`) для проприетарных 2.4 ГГц донглов. Профили лежат в `data/peripherals/*.json` (пользовательские — в `~/.config/dockit/peripherals/*.json`).
+
+Для диагностики новых 2.4 ГГц донглов и просмотра Feature Reports используйте:
+
+```bash
+dockit --probe-hid
+```
+
 ## Безопасность и архитектура
 
 - **Ядро без зависимостей** (`src/dockit/core/`): чистый Python 3.11+ без импорта Qt, покрыт юнит-тестами без привязки к реальному железу (`pytest`).

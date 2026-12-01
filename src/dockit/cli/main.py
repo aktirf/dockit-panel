@@ -384,6 +384,31 @@ def cmd_restore(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_peripherals(args: argparse.Namespace) -> int:
+    from ..core import bluetooth, periph_battery
+
+    if getattr(args, "probe_hid", False):
+        print(periph_battery.probe_hid())
+        return 0
+
+    raw_bt = bluetooth.connected_devices()
+    bt_list = [{"name": d["name"], "battery": -1 if d["battery"] is None else d["battery"],
+                "icon": d.get("icon", "")} for d in raw_bt]
+    devices = periph_battery.collect(bluetooth_devices=bt_list)
+    if not devices:
+        print("Батареи периферии не найдены. Для диагностики 2.4 ГГц USB-донглов запустите: dockit --probe-hid")
+        return 0
+    for d in devices:
+        pct = f"{d['percent']}%" if d.get("percent", -1) >= 0 else (d.get("level") or "?")
+        tr = str(d.get("transport", "usb")).upper()
+        if tr == "DONGLE":
+            tr = "2.4G"
+        elif tr == "BLUETOOTH":
+            tr = "BT"
+        print(f"  {d['name']:<32} {pct:>4}  [{tr:<4}]  {d.get('status', '')} ({d.get('source', '')})")
+    return 0
+
+
 def cmd_gui(args: argparse.Namespace) -> int:
     from ..gui.app import run
 
@@ -396,7 +421,12 @@ def main(argv: list[str] | None = None) -> int:
         description="DOCKIT: shows which laptop features work on this machine.",
     )
     parser.add_argument("--version", action="version", version=f"dockit {__version__}")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument(
+        "--probe-hid",
+        action="store_true",
+        help="inspect /dev/hidraw* devices, usage pages, and Feature Reports for peripheral profiles",
+    )
+    sub = parser.add_subparsers(dest="command", required=False)
 
     p_scan = sub.add_parser("scan", help="check which features are available")
     p_scan.add_argument("--json", action="store_true", help="machine-readable output")
@@ -452,12 +482,22 @@ def main(argv: list[str] | None = None) -> int:
     p_restore = sub.add_parser("restore", help="quietly restore saved refresh rate, power mode, and keyboard RGB")
     p_restore.set_defaults(func=cmd_restore)
 
+    p_periph = sub.add_parser("peripherals", help="show peripheral batteries or probe hidraw devices")
+    p_periph.add_argument("--probe-hid", action="store_true",
+                          help="inspect /dev/hidraw* devices, usage pages, and Feature Reports")
+    p_periph.set_defaults(func=cmd_peripherals)
+
     p_gui = sub.add_parser("gui", help="open the window")
     p_gui.add_argument("--minimized", action="store_true",
                        help="start hidden in the system tray if tray is enabled")
     p_gui.set_defaults(func=cmd_gui)
 
     args = parser.parse_args(argv)
+    if getattr(args, "probe_hid", False) and not getattr(args, "command", None):
+        return cmd_peripherals(args)
+    if not getattr(args, "command", None):
+        parser.print_help()
+        return 2
     return args.func(args)
 
 

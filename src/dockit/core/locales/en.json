@@ -204,6 +204,10 @@
   "periph_bat_charging": "Charging",
   "periph_bat_full": "Full",
   "periph_bat_discharging": "On battery",
+  "periph_bat_sleeping": "Sleeping",
+  "open_peripherals": "Peripherals",
+  "notify_periph_low_title": "Low peripheral battery",
+  "notify_periph_low_body": "{name}: {pct}% battery remaining",
 
   "prof_title": "Profiles",
   "prof_sub": "Flip the switches you need — switched-off items stay untouched",

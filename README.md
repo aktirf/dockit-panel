@@ -120,6 +120,20 @@ Most of DOCKIT talks directly to the Linux kernel, PipeWire, BlueZ, and `systemd
 | **X11 (i3, XFCE, etc.)** | `xrandr` | — | `exec --no-startup-id dockit gui` |
 | **GNOME** | partial | — | automatic (`~/.config/autostart`) |
 
+## Peripheral Battery Monitoring (Optional Extras)
+
+DOCKIT polls wireless & USB peripheral batteries (mice, headsets, keyboards, gamepads) every 60 seconds in the background — even while minimized to the system tray — using a 3-tier pipeline:
+
+1. **Linux `sysfs` & `UPower`** — works out of the box with zero extra packages (Bluetooth HOGP/HFP, Logitech HID++, DualSense/Xbox gamepads, Wacom).
+2. **`headsetcontrol` (optional)** — install `headsetcontrol` to read battery levels of 2.4 GHz / USB gaming headsets (EPOS H3PRO Hybrid, SteelSeries, Corsair, HyperX, etc.).
+3. **Direct `/dev/hidraw*` JSON profiles (optional)** — install `python-hidapi` (or `pip install hidapi`) and install `data/udev/60-dockit-peripherals.rules` (`TAG+="uaccess"`, installed automatically by `scripts/install-dev.sh`) for proprietary 2.4 GHz mouse/headset dongles. Profiles live in `data/peripherals/*.json` (user overrides in `~/.config/dockit/peripherals/*.json`).
+
+To inspect raw HID interfaces and Feature Reports when adding a new 2.4 GHz dongle:
+
+```bash
+dockit --probe-hid
+```
+
 ## Security & Architecture
 
 - **Zero-dependency core** (`src/dockit/core/`): pure Python 3.11+ logic, no Qt imports, unit-tested without real hardware (`pytest`).
