@@ -34,7 +34,8 @@ from typing import Any, Callable
 from . import i18n, periph_battery
 
 REPO = "aktirf/dockit-panel"
-RELEASE_API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+# Use /releases instead of /releases/latest so beta prereleases (0.x.x) are discovered too.
+RELEASE_API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=5"
 PROFILES_API_URL = f"https://api.github.com/repos/{REPO}/contents/data/peripherals"
 USER_AGENT = "DOCKIT-Updater/1.0 (+https://github.com/aktirf/dockit-panel)"
 
@@ -199,7 +200,13 @@ def is_newer(latest: str, current: str) -> bool:
 
 
 def parse_release_json(data: Any) -> ReleaseInfo | None:
-    """Parse GitHub `/releases/latest` JSON payload into a `ReleaseInfo`."""
+    """Parse GitHub `/releases` (list, picking first non-draft) or single release dict."""
+    if isinstance(data, list):
+        picked = next(
+            (item for item in data if isinstance(item, dict) and not item.get("draft")),
+            None,
+        )
+        data = picked
     if not isinstance(data, dict):
         return None
     tag = str(data.get("tag_name") or "").strip()
