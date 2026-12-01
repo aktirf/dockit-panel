@@ -486,3 +486,30 @@ def test_epos_h3pro_hybrid_profile_usb_and_dongle():
     assert pb.parse_hid_report(epos, rep_notif, transport="usb") is None
 
 
+def test_protocol_grouped_schema_and_bundle_in_sync():
+    import json
+
+    periph_dir = Path(__file__).resolve().parents[1] / "data/peripherals"
+    bundle_path = periph_dir / "bundle.json"
+    assert bundle_path.is_file()
+    committed = json.loads(bundle_path.read_text(encoding="utf-8"))
+    rebuilt = pb.build_bundle(periph_dir)
+    assert committed == rebuilt, "data/peripherals/bundle.json is out of sync with protocol files"
+
+    # Multi-device protocol group inherits shared protocol & allows per-device override
+    multi = pb.parse_profiles_data({
+        "protocol_id": "compx-test",
+        "category": "mouse",
+        "usage_page": "0xff02",
+        "protocol": {"mode": "write_read", "report_id": 8, "battery_byte": 6},
+        "devices": [
+            {"id": "mouse-a", "name": "Mouse A", "vid": "0x379a", "pids": {"dongle": ["0x3608"]}},
+            {"id": "mouse-b", "name": "Mouse B", "vid": "0x379a", "pids": {"dongle": ["0x3610"]}, "protocol": {"battery_byte": 5}},
+        ],
+    })
+    assert len(multi) == 2
+    assert multi[0].id == "mouse-a" and multi[0].battery_byte == 6 and multi[0].category == "mouse"
+    assert multi[1].id == "mouse-b" and multi[1].battery_byte == 5
+
+
+

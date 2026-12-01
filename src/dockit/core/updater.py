@@ -36,7 +36,8 @@ from . import i18n, periph_battery
 REPO = "aktirf/dockit-panel"
 # Use /releases instead of /releases/latest so beta prereleases (0.x.x) are discovered too.
 RELEASE_API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=5"
-PROFILES_API_URL = f"https://api.github.com/repos/{REPO}/contents/data/peripherals"
+# Single-request raw bundle avoids the 60 req/hr unauthenticated GitHub REST API limit.
+PROFILES_BUNDLE_URL = f"https://raw.githubusercontent.com/{REPO}/main/data/peripherals/bundle.json"
 USER_AGENT = "DOCKIT-Updater/1.0 (+https://github.com/aktirf/dockit-panel)"
 
 ALLOWED_HOSTS = frozenset({
@@ -47,7 +48,7 @@ ALLOWED_HOSTS = frozenset({
     "release-assets.githubusercontent.com",
 })
 
-MAX_PROFILE_BYTES = 64 * 1024
+MAX_PROFILE_BYTES = 512 * 1024
 MAX_PACKAGE_BYTES = 64 * 1024 * 1024
 
 
@@ -503,51 +504,37 @@ def user_profiles_dir() -> Path:
 def sync_peripheral_profiles(
     *,
     target_dir: Path | None = None,
-    json_fetcher: Callable[[str], Any] | None = None,
+    bundle_url: str = PROFILES_BUNDLE_URL,
     bytes_fetcher: Callable[[str], bytes] | None = None,
 ) -> dict[str, Any]:
-    """Download & validate `data/peripherals/*.json` from GitHub into `~/.config/dockit/peripherals/`.
+    """Download & validate `bundle.json` in a single request into `~/.config/dockit/peripherals/`.
 
-    Runs completely in user-space without `sudo` or password dialogs.
+    Uses `raw.githubusercontent.com` (no GitHub REST API rate limit) and runs completely
+    in user-space without `sudo` or password dialogs.
     """
-    get_json = json_fetcher or fetch_json
     get_bytes = bytes_fetcher or (lambda u: fetch_bytes(u, timeout=10.0, max_bytes=MAX_PROFILE_BYTES))
     dest = user_profiles_dir() if target_dir is None else Path(target_dir)
 
     try:
-        entries = get_json(PROFILES_API_URL)
-        if not isinstance(entries, list):
-            return {"ok": False, "updated": 0, "total": 0, "names": [], "error": "invalid_listing"}
+        if not is_allowed_url(bundle_url):
+            return {"ok": False, "updated": 0, "total": len(periph_battery.load_profiles()), "names": [], "error": "disallowed_url"}
+        raw = get_bytes(bundle_url)
+        parsed = json.loads(raw.decode("utf-8"))
+        profiles = periph_battery.parse_profiles_data(parsed)
+        if not profiles:
+            return {"ok": False, "updated": 0, "total": len(periph_battery.load_profiles()), "names": [], "error": "empty_bundle"}
 
         dest.mkdir(parents=True, exist_ok=True)
+        out_path = dest / "bundle.json"
+        old_bytes = out_path.read_bytes() if out_path.is_file() else b""
         updated = 0
-        names: list[str] = []
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            fname = str(entry.get("name") or "").strip()
-            dl_url = str(entry.get("download_url") or "").strip()
-            if not fname.endswith(".json") or "/" in fname or "\\" in fname or fname.startswith("."):
-                continue
-            if not is_allowed_url(dl_url):
-                continue
-            raw = get_bytes(dl_url)
-            try:
-                parsed = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError):
-                continue
-            prof = periph_battery.parse_profile_dict(parsed, fallback_id=Path(fname).stem)
-            if prof is None:
-                continue
-            out_path = dest / fname
-            old_bytes = out_path.read_bytes() if out_path.is_file() else b""
-            if old_bytes != raw:
-                tmp_file = dest / f".{fname}.tmp"
-                tmp_file.write_bytes(raw)
-                tmp_file.replace(out_path)
-                updated += 1
-            names.append(prof.name)
+        if old_bytes != raw:
+            tmp_file = dest / ".bundle.json.tmp"
+            tmp_file.write_bytes(raw)
+            tmp_file.replace(out_path)
+            updated = len(profiles)
 
+        names = [p.name for p in profiles]
         total = len(periph_battery.load_profiles())
         return {"ok": True, "updated": updated, "total": total, "names": names, "error": ""}
     except (OSError, ValueError, urllib.error.URLError) as exc:

@@ -612,12 +612,82 @@ def parse_profile_dict(raw: dict[str, Any], fallback_id: str = "") -> HidProfile
     )
 
 
+def parse_profiles_data(data: Any, fallback_id: str = "") -> list[HidProfile]:
+    """Parse any supported JSON profile container into a list of `HidProfile`s.
+
+    Supported shapes:
+      1. Bundle: `{"version": 1, "protocols": [...]}` (or `"profiles": [...]`)
+      2. Protocol group (1 file = 1 protocol + N devices):
+         `{"protocol_id": "...", "usage_page": ..., "protocol": {...}, "devices": [...]}`
+      3. Single-device object (legacy / user override)
+      4. List of any of the above
+    """
+    if isinstance(data, list):
+        out: list[HidProfile] = []
+        for entry in data:
+            out.extend(parse_profiles_data(entry, fallback_id=fallback_id))
+        return out
+
+    if not isinstance(data, dict):
+        return []
+
+    # 1. Bundle wrapper
+    for container_key in ("protocols", "profiles"):
+        nested = data.get(container_key)
+        if isinstance(nested, list):
+            return parse_profiles_data(nested, fallback_id=fallback_id)
+
+    # 2. Protocol-grouped schema: shared `protocol` / `usage_page` / `category` + `devices` list
+    devices = data.get("devices")
+    if isinstance(devices, list):
+        base_proto = data.get("protocol") if isinstance(data.get("protocol"), dict) else {}
+        out: list[HidProfile] = []
+        for dev in devices:
+            if not isinstance(dev, dict):
+                continue
+            merged = dict(dev)
+            if "usage_page" not in merged and "usage_page" in data:
+                merged["usage_page"] = data["usage_page"]
+            if "category" not in merged and "category" in data:
+                merged["category"] = data["category"]
+            if "notes" not in merged and "notes" in data:
+                merged["notes"] = data["notes"]
+            dev_proto = dev.get("protocol") if isinstance(dev.get("protocol"), dict) else {}
+            merged["protocol"] = {**base_proto, **dev_proto}
+            prof = parse_profile_dict(merged, fallback_id=fallback_id)
+            if prof is not None:
+                out.append(prof)
+        return out
+
+    # 3. Single-device profile
+    single = parse_profile_dict(data, fallback_id=fallback_id)
+    return [single] if single is not None else []
+
+
+def build_bundle(source_dir: Path) -> dict[str, Any]:
+    """Combine all protocol `*.json` files in `source_dir` (except `bundle.json`) into one bundle dict."""
+    protocols: list[Any] = []
+    for fp in sorted(Path(source_dir).glob("*.json")):
+        if fp.name == "bundle.json":
+            continue
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if parse_profiles_data(data, fallback_id=fp.stem):
+            protocols.append(data)
+    return {"version": 1, "protocols": protocols}
+
+
 def load_profiles(dirs: list[Path] | None = None) -> list[HidProfile]:
-    """Load JSON peripheral HID profiles; later directories override earlier ones by id."""
+    """Load JSON peripheral HID profiles; later directories and individual files override `bundle.json`."""
     by_id: dict[str, HidProfile] = {}
     for directory in (profile_dirs() if dirs is None else dirs):
         try:
-            files = sorted(Path(directory).glob("*.json"))
+            files = sorted(
+                Path(directory).glob("*.json"),
+                key=lambda p: (0 if p.name == "bundle.json" else 1, p.name),
+            )
         except OSError:
             continue
         for fp in files:
@@ -625,11 +695,8 @@ def load_profiles(dirs: list[Path] | None = None) -> list[HidProfile]:
                 data = json.loads(fp.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            entries = data if isinstance(data, list) else [data]
-            for entry in entries:
-                prof = parse_profile_dict(entry, fallback_id=fp.stem)
-                if prof is not None:
-                    by_id[prof.id] = prof
+            for prof in parse_profiles_data(data, fallback_id=fp.stem):
+                by_id[prof.id] = prof
     return list(by_id.values())
 
 
