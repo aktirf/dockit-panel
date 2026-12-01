@@ -139,3 +139,22 @@ def test_parse_release_list_skips_drafts_and_accepts_beta_prereleases():
     assert info is not None and info.tag == "v0.15.0"
     assert state["available"] is True and state["latest"] == "0.15.0"
 
+
+def test_has_hidapi_invalidates_import_caches_on_miss(monkeypatch):
+    calls = {"spec": 0, "invalidate": 0}
+
+    def fake_find_spec(name: str):
+        assert name == "hid"
+        calls["spec"] += 1
+        return None if calls["spec"] == 1 else object()
+
+    def fake_invalidate():
+        calls["invalidate"] += 1
+
+    monkeypatch.setattr(updater.importlib.util, "find_spec", fake_find_spec)
+    monkeypatch.setattr(updater.importlib, "invalidate_caches", fake_invalidate)
+    assert updater._has_hidapi() is True
+    assert calls["invalidate"] == 1
+    assert calls["spec"] == 2
+
+

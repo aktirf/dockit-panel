@@ -424,12 +424,18 @@ PageFrame {
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
+            spacing: 10
             Icon { name: "battery"; size: 17; color: Theme.accent }
             Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: Theme.tr("periph_bat_title"); font.pixelSize: 16; font.weight: Font.DemiBold }
             Chip {
                 kind: "ok"
                 text: Theme.tr("periph_bat_count").replace("{n}", String(periphBatModel.count))
                 tip: Theme.tr("periph_bat_tip")
+            }
+            Btn {
+                implicitHeight: 30
+                text: Theme.tr("refresh_btn")
+                onClicked: backend.refreshPeripherals()
             }
         }
         GridLayout {

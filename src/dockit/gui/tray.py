@@ -21,6 +21,33 @@ def format_tooltip(state: dict, mode_names: dict[str, str], lang: str = "ru") ->
         parts.append(f"GPU {gpu['temp']} °C")
     lines = [" · ".join(parts)]
 
+    meta_parts: list[str] = []
+    bat = state.get("battery") or {}
+    bat_pct = bat.get("percent")
+    if isinstance(bat_pct, int) and not isinstance(bat_pct, bool):
+        bat_details: list[str] = []
+        bat_src = str(bat.get("source") or "").strip()
+        bat_left = str(bat.get("left") or "").strip()
+        if bat_src:
+            bat_details.append(bat_src)
+        if bat_left:
+            bat_details.append(bat_left)
+        detail_str = f" ({', '.join(bat_details)})" if bat_details else ""
+        meta_parts.append(f"{i18n.tr('battery', lang)}: {bat_pct}%{detail_str}")
+
+    cur_sc = str(state.get("scenario") or "").strip()
+    if cur_sc:
+        sc_name = ""
+        for s in state.get("scenarios") or []:
+            if isinstance(s, dict) and s.get("id") == cur_sc:
+                sc_name = str(s.get("name") or "").strip()
+                break
+        if sc_name:
+            meta_parts.append(sc_name)
+
+    if meta_parts:
+        lines.append(" · ".join(meta_parts))
+
     periphs = state.get("periphBatteries") or []
     for dev in periphs:
         if not isinstance(dev, dict):
@@ -121,8 +148,13 @@ class Tray:
 
         lang = getattr(self._backend, "lang", "ru")
         state = self._backend.state or {}
-        mode_names = {m["id"]: m["name"] for m in viewmodel.modes_for_lang(lang)}
-        self._tray.setToolTip(format_tooltip(state, mode_names, lang))
+        mode_names = {m["id"]: m["name"] for m in viewmodel.modes_for_lang(lang, has_dynamic=True)}
+        tip_state = state
+        if not state.get("periphBatteries"):
+            pb = getattr(self._backend, "peripheralBatteries", None)
+            if pb:
+                tip_state = dict(state, periphBatteries=pb)
+        self._tray.setToolTip(format_tooltip(tip_state, mode_names, lang))
 
         modes = state.get("modes") or viewmodel.modes_for_lang(lang)
         cur_mode = state.get("currentMode") or ""
@@ -134,6 +166,7 @@ class Tray:
         menu_key = (
             lang,
             cur_mode,
+            tuple((m.get("id"), m.get("name")) for m in modes if isinstance(m, dict)),
             cur_scenario,
             tuple((s.get("id"), s.get("name")) for s in scenarios),
             (bool(cam and cam.get("can")), bool(cam and cam.get("on"))),

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import importlib
 import importlib.util
 import json
 import os
@@ -78,6 +79,9 @@ class ComponentSpec:
 
 
 def _has_hidapi() -> bool:
+    if importlib.util.find_spec("hid") is not None:
+        return True
+    importlib.invalidate_caches()
     return importlib.util.find_spec("hid") is not None
 
 
@@ -490,6 +494,7 @@ def install_components(
         return False, i18n.tr("toast_install_err", lang)
     pkgs_str = ", ".join(pkgs)
     if proc.returncode == 0:
+        importlib.invalidate_caches()
         return True, i18n.tr("toast_install_done", lang, pkgs=pkgs_str)
     return False, i18n.tr("toast_install_err", lang)
 

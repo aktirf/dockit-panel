@@ -74,9 +74,13 @@ def test_viewmodel_and_tray_localize_en_and_uk():
     assert cards_en[0]["summary"] == "1 setting · 1 rule"
 
     tip_en = tray.format_tooltip(en, {m["id"]: m["name"] for m in en["modes"]}, lang="en")
-    assert tip_en == "DOCKIT · Balanced · CPU 45 °C · GPU asleep"
+    en_lines = tip_en.splitlines()
+    assert en_lines[0] == "DOCKIT · Balanced · CPU 45 °C · GPU asleep"
+    assert en_lines[1].startswith("Battery: 80% (On battery, ")
     tip_uk = tray.format_tooltip(uk, {m["id"]: m["name"] for m in uk["modes"]}, lang="uk")
-    assert tip_uk == "DOCKIT · Баланс · CPU 45 °C · GPU спить"
+    uk_lines = tip_uk.splitlines()
+    assert uk_lines[0] == "DOCKIT · Баланс · CPU 45 °C · GPU спить"
+    assert uk_lines[1].startswith("Батарея: 80% (Від батареї, ")
 
 
 def test_diagnostics_and_report_localize_across_all_languages():
