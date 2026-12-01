@@ -54,6 +54,22 @@ PageFrame {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 6
+            Txt { text: Theme.tr("periph_interval"); color: Theme.soft; font.pixelSize: 13 }
+            SegmentBar {
+                current: String(backend.periphInterval)
+                options: [
+                    { id: "5", label: "5 " + Theme.tr("unit_s"), tip: Theme.tr("periph_interval_5_tip") },
+                    { id: "10", label: "10 " + Theme.tr("unit_s"), tip: Theme.tr("periph_interval_10_tip") },
+                    { id: "30", label: "30 " + Theme.tr("unit_s"), tip: Theme.tr("periph_interval_30_tip") },
+                    { id: "60", label: "60 " + Theme.tr("unit_s"), tip: Theme.tr("periph_interval_60_tip") }
+                ]
+                onPicked: function (val) { backend.setPeriphInterval(Number(val)) }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
             Txt { text: Theme.tr("overheat_warn"); color: Theme.soft; font.pixelSize: 13 }
             SegmentBar {
                 current: d.settings && d.settings.warn_temp !== undefined ? String(d.settings.warn_temp) : "90"

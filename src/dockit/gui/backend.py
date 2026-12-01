@@ -60,6 +60,7 @@ class Backend(QObject):
 
     PERIPH_POLL_VISIBLE_MS = 10_000
     PERIPH_POLL_TRAY_MS = 30_000
+    PERIPH_INTERVAL_CHOICES = (5, 10, 30, 60)
 
     def __init__(self) -> None:
         super().__init__()
@@ -121,11 +122,9 @@ class Backend(QObject):
         self._mode_timer.setInterval(1000)
         self._mode_timer.timeout.connect(self._watch_mode)
         self._mode_timer.start()
-        # Adaptive peripheral battery timer: 10s while visible, 30s when minimized to tray
+        # Adaptive peripheral battery timer (configurable when visible, >=30s in tray)
         self._periph_bat_timer = QTimer(self)
-        self._periph_bat_timer.setInterval(
-            self.PERIPH_POLL_VISIBLE_MS if self._window_visible else self.PERIPH_POLL_TRAY_MS
-        )
+        self._periph_bat_timer.setInterval(self._periph_timer_ms())
         self._periph_bat_timer.timeout.connect(self._poll_peripheral_batteries)
         self._periph_bat_timer.start()
         self._poll_peripheral_batteries()
@@ -216,7 +215,7 @@ class Backend(QObject):
         "coral": "#FF7A7A",
     }
     DEFAULTS = {
-        "interval": 3, "warn_temp": 90, "notify": True, "tray": False,
+        "interval": 3, "periph_interval": 10, "warn_temp": 90, "notify": True, "tray": False,
         "accent": "blue", "compact_nav": False, "lang": "auto", "onboarded": False,
         "has_dynamic_cpu": False,
     }
@@ -270,6 +269,8 @@ class Backend(QObject):
                 loaded = json.load(f)
             if loaded.get("interval") in (1, 3, 5, 10):
                 data["interval"] = loaded["interval"]
+            if loaded.get("periph_interval") in self.PERIPH_INTERVAL_CHOICES:
+                data["periph_interval"] = loaded["periph_interval"]
             if loaded.get("warn_temp") in (0, 80, 85, 90, 95):
                 data["warn_temp"] = loaded["warn_temp"]
             if loaded.get("accent") in self.ACCENTS:
@@ -304,6 +305,10 @@ class Backend(QObject):
     @Property(int, notify=settingsChanged)
     def interval(self) -> int:
         return self._settings["interval"]
+
+    @Property(int, notify=settingsChanged)
+    def periphInterval(self) -> int:
+        return int(self._settings.get("periph_interval", 10))
 
     @Property(bool, notify=trayChanged)
     def trayActive(self) -> bool:
@@ -367,13 +372,17 @@ class Backend(QObject):
         self._tray_available = value
         self.trayChanged.emit()
 
+    def _periph_timer_ms(self) -> int:
+        base = int(self._settings.get("periph_interval", 10))
+        secs = base if self._window_visible else max(30, base)
+        return secs * 1000
+
     def _sync_timer_interval(self) -> None:
         base = self._settings["interval"]
         # When hidden in tray, slow down polling so DOCKIT saves battery while still running auto rules.
         secs = base if self._window_visible else max(10, base)
         self._timer.setInterval(secs * 1000)
-        p_ms = self.PERIPH_POLL_VISIBLE_MS if self._window_visible else self.PERIPH_POLL_TRAY_MS
-        self._periph_bat_timer.setInterval(p_ms)
+        self._periph_bat_timer.setInterval(self._periph_timer_ms())
 
     def setWindowVisible(self, visible: bool) -> None:
         visible = bool(visible)
@@ -393,6 +402,15 @@ class Backend(QObject):
         self._sync_timer_interval()
         self._save_settings()
         self.refresh()
+
+    @Slot(int)
+    def setPeriphInterval(self, seconds: int) -> None:
+        if seconds not in self.PERIPH_INTERVAL_CHOICES:
+            return
+        self._settings["periph_interval"] = seconds
+        self._sync_timer_interval()
+        self._save_settings()
+        self._poll_peripheral_batteries()
 
     @Slot(int)
     def setWarnTemp(self, value: int) -> None:
