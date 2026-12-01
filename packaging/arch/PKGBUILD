@@ -10,7 +10,9 @@ depends=('python' 'pyside6' 'ttf-ibm-plex' 'swayidle' 'libpulse' 'polkit'
          'upower' 'lm_sensors' 'networkmanager' 'bluez-utils' 'libnotify')
 makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 optdepends=('nvidia-utils: NVIDIA GPU information'
-            'libratbag: mouse settings where supported')
+            'libratbag: mouse settings where supported'
+            'headsetcontrol: USB / 2.4 GHz wireless headset battery level (EPOS, SteelSeries, Corsair, HyperX)'
+            'python-hidapi: direct /dev/hidraw battery polling via JSON peripheral profiles')
 install=dockit-panel.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
@@ -24,10 +26,12 @@ package() {
     cd "$pkgname-$pkgver"
     python -m installer --destdir="$pkgdir" dist/*.whl
     install -Dm644 data/polkit/org.dockit.policy "$pkgdir/usr/share/polkit-1/actions/org.dockit.policy"
+    install -Dm644 data/udev/60-dockit-peripherals.rules "$pkgdir/usr/lib/udev/rules.d/60-dockit-peripherals.rules"
     install -Dm644 data/systemd/dockit.service "$pkgdir/usr/lib/systemd/system/dockit.service"
     install -Dm644 data/applications/dockit.desktop "$pkgdir/usr/share/applications/dockit.desktop"
     install -Dm644 data/icons/dockit.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/dockit.svg"
     install -dm755 "$pkgdir/usr/share/dockit"
     cp -r devices "$pkgdir/usr/share/dockit/devices"
+    cp -r data/peripherals "$pkgdir/usr/share/dockit/peripherals"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

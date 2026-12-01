@@ -19,7 +19,32 @@ def format_tooltip(state: dict, mode_names: dict[str, str], lang: str = "ru") ->
         parts.append(i18n.tr("tray_gpu_asleep", lang))
     elif gpu.get("temp") and gpu.get("temp") != "—":
         parts.append(f"GPU {gpu['temp']} °C")
-    return " · ".join(parts)
+    lines = [" · ".join(parts)]
+
+    periphs = state.get("periphBatteries") or []
+    for dev in periphs:
+        if not isinstance(dev, dict):
+            continue
+        name = str(dev.get("name") or "").strip()
+        if not name:
+            continue
+        pct = dev.get("percent")
+        level = str(dev.get("level") or "").strip()
+        if isinstance(pct, int) and pct >= 0:
+            val = f"{pct}%"
+        elif level:
+            val = level
+        else:
+            continue
+        flags = ""
+        if dev.get("charging") or dev.get("status") == "charging":
+            flags = " ⚡"
+        elif dev.get("sleeping") or dev.get("status") == "sleeping":
+            flags = " 💤"
+        badge = str(dev.get("transportBadge") or "").strip()
+        suffix = f" ({badge})" if badge else ""
+        lines.append(f"{name}: {val}{flags}{suffix}")
+    return "\n".join(lines)
 
 
 class Tray:
@@ -75,8 +100,17 @@ class Tray:
         backend.trayChanged.connect(self.sync)
         backend.stateChanged.connect(self.refresh_menu)
         backend.langChanged.connect(self.refresh_menu)
+        if hasattr(backend, "periphBatteriesChanged"):
+            backend.periphBatteriesChanged.connect(self.refresh_menu)
+        if hasattr(backend, "lowBatteryAlert"):
+            backend.lowBatteryAlert.connect(self.show_low_battery_alert)
         self.sync()
         self.refresh_menu()
+
+    def show_low_battery_alert(self, title: str, body: str) -> None:
+        from PySide6.QtWidgets import QSystemTrayIcon
+        if self._tray.isVisible() and self._tray.supportsMessages():
+            self._tray.showMessage(title, body, QSystemTrayIcon.MessageIcon.Warning, 6000)
 
     def sync(self) -> None:
         self._tray.setVisible(bool(self._backend.trayActive))

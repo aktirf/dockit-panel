@@ -1,0 +1,19 @@
+# DOCKIT peripheral battery monitoring (user-space hidraw access without sudo)
+# Installed to /usr/lib/udev/rules.d/60-dockit-peripherals.rules
+# Reload with: sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
+
+# HATOR Stellar Wireless (Compx 2.4 GHz dongle & wired USB)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="379a", ATTRS{idProduct}=="3608", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="379a", ATTRS{idProduct}=="3607", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="379a", ATTRS{idProduct}=="3609", TAG+="uaccess"
+
+# EPOS H3PRO Hybrid (DSEA A/S 2.4 GHz USB dongle / wired USB)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1395", ATTRS{idProduct}=="0101", TAG+="uaccess"
+
+# Common wireless gaming headsets & mice supported by headsetcontrol / hidraw profiles
+# Logitech (046d), SteelSeries (1038), Corsair (1b1c), HyperX (0951 / 03f0), Razer (1532), Keychron (3434)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1b1c", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0951", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3434", TAG+="uaccess"

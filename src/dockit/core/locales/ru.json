@@ -204,6 +204,10 @@
   "periph_bat_charging": "Заряжается",
   "periph_bat_full": "Заряжено",
   "periph_bat_discharging": "От батареи",
+  "periph_bat_sleeping": "Спит",
+  "open_peripherals": "Периферия",
+  "notify_periph_low_title": "Низкий заряд периферии",
+  "notify_periph_low_body": "{name}: осталось {pct} % заряда",
 
   "prof_title": "Профили",
   "prof_sub": "Включите нужные переключатели — выключенные параметры профиль не трогает",

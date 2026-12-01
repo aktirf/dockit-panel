@@ -204,6 +204,10 @@
   "periph_bat_charging": "Заряджається",
   "periph_bat_full": "Заряджено",
   "periph_bat_discharging": "Від батареї",
+  "periph_bat_sleeping": "Спить",
+  "open_peripherals": "Периферія",
+  "notify_periph_low_title": "Низький заряд периферії",
+  "notify_periph_low_body": "{name}: залишилось {pct} % заряду",
 
   "prof_title": "Профілі",
   "prof_sub": "Увімкніть потрібні перемикачі — вимкнені параметри профіль не чіпає",

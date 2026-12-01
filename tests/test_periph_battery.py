@@ -184,3 +184,272 @@ def test_viewmodel_periph_batteries_view_localized():
     assert ru[0]["charging"] is True and ru[0]["statusText"] == "Заряжается" and ru[0]["source"] == "UPower"
     assert en[0]["statusText"] == "Charging" and en[1]["source"] == "HID / sysfs"
     assert uk[0]["statusText"] == "Заряджається"
+
+
+def test_sysfs_transport_detection_bluetooth_dongle_usb(tmp_path: Path):
+    # Bluetooth gamepad
+    bt = tmp_path / "ps-controller-battery-aa:bb:cc:dd:ee:ff"
+    bt.mkdir()
+    (bt / "type").write_text("Battery\n")
+    (bt / "scope").write_text("Device\n")
+    (bt / "model_name").write_text("DualSense Wireless Controller\n")
+    (bt / "capacity").write_text("60\n")
+    (bt / "status").write_text("Discharging\n")
+
+    # 2.4 GHz dongle mouse
+    dongle = tmp_path / "hidpp_battery_0"
+    dongle.mkdir()
+    (dongle / "type").write_text("Battery\n")
+    (dongle / "scope").write_text("Device\n")
+    (dongle / "model_name").write_text("G Pro Wireless\n")
+    (dongle / "capacity").write_text("82\n")
+    (dongle / "status").write_text("Discharging\n")
+
+    # Wired USB keyboard
+    usb = tmp_path / "hid-1234-battery"
+    usb.mkdir()
+    (usb / "type").write_text("Battery\n")
+    (usb / "scope").write_text("Device\n")
+    (usb / "model_name").write_text("Keychron K8\n")
+    (usb / "capacity").write_text("100\n")
+    (usb / "status").write_text("Full\n")
+
+    items = {d.name: d for d in pb.read_sysfs_batteries(str(tmp_path))}
+    assert items["DualSense Wireless Controller"].transport == "bluetooth"
+    assert items["DualSense Wireless Controller"].category == "gamepad"
+    assert items["G Pro Wireless"].transport == "dongle"
+    assert items["G Pro Wireless"].category == "mouse"
+    assert items["Keychron K8"].transport == "usb"
+    assert items["Keychron K8"].category == "keyboard"
+
+
+def test_load_bundled_hator_profile_and_parse_reports():
+    repo_profiles_dir = Path(__file__).resolve().parents[1] / "data/peripherals"
+    profiles = pb.load_profiles([repo_profiles_dir])
+    hator = next(p for p in profiles if p.id == "hator-stellar-wireless")
+    assert hator.vid == 0x379A
+    assert 0x3608 in hator.dongle_pids and 0x3607 in hator.dongle_pids
+    assert 0x3609 in hator.usb_pids
+    assert hator.category == "mouse"
+
+    # Active discharging report (report_id=8, battery_byte=6 -> 74%, charging_byte=7 -> 0)
+    rep_active = [8, 4, 0, 0, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert pb.parse_hid_report(hator, rep_active) == (74, "discharging")
+
+    # Charging report
+    rep_chg = [8, 4, 0, 0, 0, 0, 88, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert pb.parse_hid_report(hator, rep_chg) == (88, "charging")
+
+    # Sleeping radio report (battery_byte == 0, not charging)
+    rep_sleep = [8, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert pb.parse_hid_report(hator, rep_sleep) == (0, "sleeping")
+
+    # Scaled 0..10 feature report profile
+    scaled = pb.parse_profile_dict({
+        "id": "demo-scaled",
+        "name": "Demo Mouse",
+        "category": "mouse",
+        "vid": "0x1234",
+        "pids": {"dongle": ["0x5678"]},
+        "protocol": {
+            "mode": "get_feature_report",
+            "report_id": 2,
+            "battery_byte": 1,
+            "battery_min": 0,
+            "battery_max": 10,
+            "charging_byte": 2,
+            "charging_mask": 1,
+        },
+    })
+    assert scaled is not None
+    assert pb.parse_hid_report(scaled, [2, 7, 0]) == (70, "discharging")
+    assert pb.parse_hid_report(scaled, [2, 10, 1]) == (100, "full")
+
+
+def test_hid_polling_mock_and_permission_error_handling():
+    hator = pb.load_profiles([Path(__file__).resolve().parents[1] / "data/peripherals"])[0]
+
+    class FakeHandle:
+        def __init__(self, path, responses):
+            self.path = path
+            self.responses = responses
+            self.closed = False
+
+        def open_path(self, path):
+            if path == b"/dev/hidraw_denied":
+                raise PermissionError("Permission denied")
+            self.path = path
+
+        def write(self, data):
+            return len(data)
+
+        def read(self, length, timeout_ms=0):
+            return self.responses.get(self.path, [])
+
+        def close(self):
+            self.closed = True
+
+    class FakeHidModule:
+        def __init__(self, entries, responses):
+            self._entries = entries
+            self._responses = responses
+
+        def enumerate(self):
+            return self._entries
+
+        def device(self):
+            return FakeHandle(b"", self._responses)
+
+    # 1. PermissionError must be handled cleanly without raising
+    denied_hid = FakeHidModule(
+        [{"vendor_id": 0x379A, "product_id": 0x3608, "usage_page": 0xFF02, "path": b"/dev/hidraw_denied"}],
+        {},
+    )
+    assert pb.read_hid_batteries(profiles=[hator], hid_module=denied_hid) == []
+
+    # 2. Both 2.4G dongle (sleeping/0) and wired USB cable (charging 64%) present -> dedup picks USB charging!
+    dual_hid = FakeHidModule(
+        [
+            {"vendor_id": 0x379A, "product_id": 0x3608, "usage_page": 0xFF02, "path": b"/dev/hidraw_dongle"},
+            {"vendor_id": 0x379A, "product_id": 0x3609, "usage_page": 0xFF02, "path": b"/dev/hidraw_usb"},
+        ],
+        {
+            b"/dev/hidraw_dongle": [8, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            b"/dev/hidraw_usb": [8, 4, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        },
+    )
+    raw = pb.read_hid_batteries(profiles=[hator], hid_module=dual_hid)
+    assert len(raw) == 2
+    monitor = pb.PeripheralMonitor()
+    devices, alerts = monitor.process(raw)
+    assert len(devices) == 1
+    assert devices[0]["id"] == "hator-stellar-wireless"
+    assert devices[0]["percent"] == 64
+    assert devices[0]["status"] == "charging"
+    assert devices[0]["transport"] == "usb"
+    assert alerts == []
+
+
+def test_sleep_cache_preserves_last_valid_percent():
+    monitor = pb.PeripheralMonitor()
+
+    # Poll 1: Mouse awake on 2.4 GHz dongle at 76%
+    awake = [pb.PeripheralDevice(
+        id="hator-stellar-wireless", name="HATOR Stellar Wireless", percent=76,
+        status="discharging", category="mouse", transport="dongle", source="hidraw",
+        profile_id="hator-stellar-wireless",
+    )]
+    devs1, alerts1 = monitor.process(awake)
+    assert len(devs1) == 1 and devs1[0]["percent"] == 76 and devs1[0]["status"] == "discharging"
+    assert alerts1 == []
+
+    # Poll 2: Mouse goes to sleep -> dongle returns 0 / sleeping -> must keep 76% + status "sleeping"
+    asleep = [pb.PeripheralDevice(
+        id="hator-stellar-wireless", name="HATOR Stellar Wireless", percent=0,
+        status="sleeping", category="mouse", transport="dongle", source="hidraw",
+        profile_id="hator-stellar-wireless",
+    )]
+    devs2, alerts2 = monitor.process(asleep)
+    assert len(devs2) == 1
+    assert devs2[0]["percent"] == 76
+    assert devs2[0]["status"] == "sleeping"
+    assert alerts2 == []
+
+
+def test_low_battery_hysteresis_and_reconnect_reset():
+    monitor = pb.PeripheralMonitor(low_threshold=15, reset_threshold=20)
+
+    def make_mouse(pct: int, status: str = "discharging"):
+        return [pb.PeripheralDevice(
+            id="mouse1", name="HATOR Stellar Wireless", percent=pct,
+            status=status, category="mouse", transport="dongle", source="hidraw",
+        )]
+
+    # Above threshold -> no alert
+    _, alerts = monitor.process(make_mouse(16))
+    assert alerts == []
+
+    # Drops below 15% -> fires ONCE
+    _, alerts = monitor.process(make_mouse(14))
+    assert len(alerts) == 1 and alerts[0]["percent"] == 14
+
+    # Still low or fluctuates to 18% (not > 20%) -> NO duplicate spam
+    assert monitor.process(make_mouse(12))[1] == []
+    assert monitor.process(make_mouse(18))[1] == []
+    assert monitor.process(make_mouse(13))[1] == []
+
+    # Charges above 20% -> resets hysteresis
+    assert monitor.process(make_mouse(25, status="charging"))[1] == []
+    # Next discharge below 15% -> alerts again
+    _, alerts = monitor.process(make_mouse(11))
+    assert len(alerts) == 1 and alerts[0]["percent"] == 11
+
+    # Unplugging and reconnecting also resets hysteresis
+    assert monitor.process([])[1] == []
+    _, alerts = monitor.process(make_mouse(10))
+    assert len(alerts) == 1 and alerts[0]["percent"] == 10
+
+
+def test_tray_tooltip_includes_peripherals_and_hides_when_empty():
+    from dockit.gui import tray
+
+    modes = {"balanced": "Баланс"}
+    base_state = {"currentMode": "balanced", "cpu": {"temp": "48"}, "gpu": {"asleep": True}}
+
+    # No peripherals -> clean single line, no empty header
+    tip_empty = tray.format_tooltip(dict(base_state, periphBatteries=[]), modes, lang="ru")
+    assert "\n" not in tip_empty
+    assert "DOCKIT · Баланс · CPU 48 °C · GPU спит" == tip_empty
+
+    # With peripherals -> compact lines underneath with transport & icons
+    periphs = vm.periph_batteries_view([
+        {"id": "m1", "name": "HATOR Stellar Wireless", "percent": 76, "status": "sleeping",
+         "category": "mouse", "transport": "dongle", "source": "hidraw"},
+        {"id": "h1", "name": "EPOS H3PRO Hybrid", "percent": 62, "status": "charging",
+         "category": "headset", "transport": "usb", "source": "headsetcontrol"},
+    ], lang="ru")
+    tip_full = tray.format_tooltip(dict(base_state, periphBatteries=periphs), modes, lang="ru")
+    lines = tip_full.splitlines()
+    assert len(lines) == 3
+    assert "HATOR Stellar Wireless: 76% 💤 (2.4G)" == lines[1]
+    assert "EPOS H3PRO Hybrid: 62% ⚡ (USB)" == lines[2]
+
+
+def test_probe_hid_with_and_without_hidapi(tmp_path: Path):
+    # Without hidapi: falls back to /sys/class/hidraw uevent listing
+    hr = tmp_path / "hidraw0"
+    (hr / "device").mkdir(parents=True)
+    (hr / "device" / "uevent").write_text("HID_ID=0003:0000379A:00003608\nHID_NAME=Compx STELLAR WIRELESS\n")
+    out_sysfs = pb.probe_hid(hid_module=None, sysfs_hidraw=str(tmp_path))
+    assert "379a:3608" in out_sysfs and "STELLAR WIRELESS" in out_sysfs
+
+    # With mock hidapi: prints usage_page + Feature Report hex + PermissionError hint
+    class MockDev:
+        def open_path(self, path):
+            if path == b"/dev/hidraw1":
+                raise PermissionError("denied")
+            self._p = path
+
+        def get_feature_report(self, rid, length):
+            return [rid, 0x4B, 0x01] if rid == 0x08 else []
+
+        def close(self):
+            pass
+
+    class MockHid:
+        def enumerate(self):
+            return [
+                {"vendor_id": 0x379A, "product_id": 0x3608, "usage_page": 0xFF02, "usage": 0x0001,
+                 "interface_number": 1, "product_string": "STELLAR WIRELESS", "path": b"/dev/hidraw0"},
+                {"vendor_id": 0x1395, "product_id": 0x0101, "usage_page": 0xFF00, "usage": 0x0001,
+                 "interface_number": 3, "product_string": "EPOS H3PRO", "path": b"/dev/hidraw1"},
+            ]
+
+        def device(self):
+            return MockDev()
+
+    out_hid = pb.probe_hid(hid_module=MockHid())
+    assert "379a:3608" in out_hid and "usage_page=0xff02" in out_hid
+    assert "Feature 0x08 (3B): 08 4b 01" in out_hid
+    assert "60-dockit-peripherals.rules" in out_hid
+

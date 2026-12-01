@@ -13,9 +13,15 @@ PageFrame {
     function syncAll() {
         periphModel.sync(d.peripherals)
         btModel.sync(d.bluetooth)
-        periphBatModel.sync(d.periphBatteries)
+        var pbats = (backend && backend.peripheralBatteries) ? backend.peripheralBatteries : (d.periphBatteries || [])
+        periphBatModel.sync(pbats)
     }
-    Connections { target: backend; function onStateChanged() { syncAll() } }
+    Connections {
+        target: backend
+        function onStateChanged() { syncAll() }
+        function onPeriphBatteriesChanged() { syncAll() }
+        function onLangChanged() { syncAll() }
+    }
     Component.onCompleted: syncAll()
 
     function audioItems(arr) {
@@ -27,6 +33,7 @@ PageFrame {
         if (k.indexOf("клав") >= 0 || k.indexOf("key") >= 0) return "keyboard"
         if (k.indexOf("кам") >= 0 || k.indexOf("cam") >= 0) return "camera"
         if (k.indexOf("гарн") >= 0 || k.indexOf("науш") >= 0 || k.indexOf("навуш") >= 0 || k.indexOf("head") >= 0) return "headphones"
+        if (k.indexOf("геймп") >= 0 || k.indexOf("gamepad") >= 0 || k.indexOf("controller") >= 0) return "gamepad"
         if (k.indexOf("bluetooth") >= 0) return "bluetooth"
         return "app"
     }
@@ -403,37 +410,22 @@ PageFrame {
         }
     }
 
-    // 3. Peripheral batteries (UPower / sysfs HID++ / headsetcontrol / Bluetooth)
+    // 3. Peripheral batteries (sysfs / UPower / headsetcontrol / hidraw JSON profiles / Bluetooth)
     Card {
         id: periphBatCard
+        visible: periphBatModel.count > 0
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
             Icon { name: "battery"; size: 17; color: Theme.accent }
-            Txt { Layout.fillWidth: true; text: Theme.tr("periph_bat_title"); font.pixelSize: 16; font.weight: Font.DemiBold }
+            Txt { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: Theme.tr("periph_bat_title"); font.pixelSize: 16; font.weight: Font.DemiBold }
             Chip {
-                visible: periphBatModel.count > 0
                 kind: "ok"
                 text: Theme.tr("periph_bat_count").replace("{n}", String(periphBatModel.count))
                 tip: Theme.tr("periph_bat_tip")
             }
-            Chip {
-                visible: periphBatModel.count === 0
-                kind: "no"
-                text: Theme.tr("no_data")
-                tip: Theme.tr("periph_bat_tip")
-            }
-        }
-        Txt {
-            visible: periphBatModel.count === 0
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: Theme.muted
-            font.pixelSize: 13
-            text: Theme.tr("periph_bat_none")
         }
         GridLayout {
-            visible: periphBatModel.count > 0
             Layout.fillWidth: true
             columns: periphPage.width >= 660 ? 2 : 1
             columnSpacing: 12
@@ -441,13 +433,19 @@ PageFrame {
             Repeater {
                 model: periphBatModel
                 delegate: Rectangle {
+                    id: pbatTile
+                    readonly property bool isCharging: !!(model.charging === true)
+                    readonly property bool isSleeping: !!(model.sleeping === true)
+                    readonly property int pct: model.percent !== undefined && model.percent !== null ? Number(model.percent) : -1
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    implicitHeight: pbatCol.implicitHeight + 22
+                    implicitHeight: pbatCol.implicitHeight + 24
                     radius: 12
                     color: Theme.cardInner
                     border.width: 1
-                    border.color: Theme.border2
+                    border.color: isCharging ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : Theme.border2
+                    opacity: isSleeping ? 0.80 : 1.0
                     ColumnLayout {
                         id: pbatCol
                         anchors.fill: parent
@@ -463,49 +461,81 @@ PageFrame {
                                 color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
                                 Icon {
                                     anchors.centerIn: parent
-                                    name: periphPage.deviceIcon(model.kind)
+                                    name: periphPage.deviceIcon(model.category || model.kind)
                                     size: 16
-                                    color: Theme.accent
+                                    color: pbatTile.isSleeping ? Theme.muted : Theme.accent
                                 }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                spacing: 1
-                                Txt {
+                                spacing: 2
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    elide: Text.ElideRight
-                                    text: String(model.name || "")
-                                    font.weight: Font.Medium
+                                    spacing: 6
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        elide: Text.ElideRight
+                                        text: String(model.name || "")
+                                        font.weight: Font.Medium
+                                    }
+                                    Rectangle {
+                                        visible: String(model.transportBadge || "") !== ""
+                                        implicitWidth: pbatTrLbl.implicitWidth + 10
+                                        implicitHeight: 18
+                                        radius: 6
+                                        color: Theme.btn
+                                        border.width: 1
+                                        border.color: Theme.border3
+                                        Txt {
+                                            id: pbatTrLbl
+                                            anchors.centerIn: parent
+                                            text: String(model.transportBadge || "")
+                                            font.family: Theme.mono
+                                            font.pixelSize: 10
+                                            font.weight: Font.DemiBold
+                                            color: Theme.soft
+                                        }
+                                    }
                                 }
-                                Txt {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    elide: Text.ElideRight
-                                    color: model.charging ? Theme.accent : Theme.muted
-                                    font.pixelSize: 11
-                                    text: {
-                                        var parts = []
-                                        if (model.source) parts.push(String(model.source))
-                                        if (model.statusText) parts.push(String(model.statusText))
-                                        return parts.join(" · ")
+                                    spacing: 5
+                                    Icon {
+                                        visible: pbatTile.isCharging || pbatTile.isSleeping
+                                        name: pbatTile.isCharging ? "zap" : "clock"
+                                        size: 11
+                                        color: pbatTile.isCharging ? Theme.accent : Theme.muted
+                                    }
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        elide: Text.ElideRight
+                                        color: pbatTile.isCharging ? Theme.accent : Theme.muted
+                                        font.pixelSize: 11
+                                        text: {
+                                            var parts = []
+                                            if (model.source) parts.push(String(model.source))
+                                            if (model.statusText) parts.push(String(model.statusText))
+                                            return parts.join(" · ")
+                                        }
                                     }
                                 }
                             }
                             Txt {
-                                text: model.percent >= 0 ? (model.percent + " %") : (model.level ? String(model.level) : Theme.tr("bt_bat_unknown"))
+                                text: pbatTile.pct >= 0 ? (pbatTile.pct + " %") : (model.level ? String(model.level) : Theme.tr("bt_bat_unknown"))
                                 font.family: Theme.mono
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
-                                color: model.charging ? Theme.accent : (model.percent >= 0 ? Theme.batteryColor(model.percent) : Theme.muted)
+                                color: pbatTile.isCharging ? Theme.accent : (pbatTile.isSleeping ? Theme.muted : (pbatTile.pct >= 0 ? Theme.batteryColor(pbatTile.pct) : Theme.muted))
                             }
                         }
                         Bar {
-                            visible: model.percent >= 0
+                            visible: pbatTile.pct >= 0
                             Layout.fillWidth: true
-                            value: model.percent >= 0 ? model.percent : 0
-                            fill: model.charging ? Theme.accent : Theme.batteryColor(model.percent)
+                            value: pbatTile.pct >= 0 ? pbatTile.pct : 0
+                            fill: pbatTile.isCharging ? Theme.accent : (pbatTile.isSleeping ? Theme.muted : Theme.batteryColor(pbatTile.pct))
                         }
                     }
                 }

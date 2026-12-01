@@ -35,13 +35,21 @@ ln -sf /opt/dockit/venv/bin/dockit /usr/local/bin/dockit
 install -Dm644 "$REPO/data/applications/dockit.desktop" /usr/share/applications/dockit.desktop
 install -Dm644 "$REPO/data/icons/dockit.svg" /usr/share/icons/hicolor/scalable/apps/dockit.svg
 
-echo "[2/4] Copying the device database ..."
-rm -rf /usr/share/dockit/devices
+echo "[2/4] Copying the device database and peripheral HID profiles ..."
+rm -rf /usr/share/dockit/devices /usr/share/dockit/peripherals
 mkdir -p /usr/share/dockit
 cp -r "$REPO/devices" /usr/share/dockit/devices
+if [ -d "$REPO/data/peripherals" ]; then
+    cp -r "$REPO/data/peripherals" /usr/share/dockit/peripherals
+fi
 
-echo "[3/4] Installing polkit rules and the service ..."
+echo "[3/4] Installing polkit rules, udev rules, and the service ..."
 install -Dm644 "$REPO/data/polkit/org.dockit.policy" /usr/share/polkit-1/actions/org.dockit.policy
+if [ -f "$REPO/data/udev/60-dockit-peripherals.rules" ]; then
+    install -Dm644 "$REPO/data/udev/60-dockit-peripherals.rules" /usr/lib/udev/rules.d/60-dockit-peripherals.rules
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --subsystem-match=hidraw 2>/dev/null || true
+fi
 sed 's|^ExecStart=.*|ExecStart=/opt/dockit/venv/bin/dockit daemon|' \
     "$REPO/data/systemd/dockit.service" > /etc/systemd/system/dockit.service
 chmod 644 /etc/systemd/system/dockit.service

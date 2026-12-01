@@ -15,7 +15,7 @@ import threading
 import time
 from collections import deque
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QRunnable, QThreadPool, QTimer, Signal, Slot
 
 from ..core import audio, gpu_amd, hardware, i18n, kbd_backlight, periph_battery, processes, profiles, session_state, sysfs
 from ..core import idle
@@ -28,6 +28,18 @@ from ..modules.battery import ac_online
 from . import viewmodel
 
 
+class _PeriphPollTask(QRunnable):
+    """Lightweight QThreadPool task that polls peripheral batteries without blocking Qt UI."""
+
+    def __init__(self, fn) -> None:
+        super().__init__()
+        self.setAutoDelete(True)
+        self._fn = fn
+
+    def run(self) -> None:
+        self._fn()
+
+
 class Backend(QObject):
     stateChanged = Signal()
     toastChanged = Signal()
@@ -37,9 +49,14 @@ class Backend(QObject):
     welcomeChanged = Signal()
     profileCreated = Signal(str)
     logChanged = Signal()
+    periphBatteriesChanged = Signal()
+    lowBatteryAlert = Signal(str, str)
     _snapshot = Signal(object)   # worker thread -> main thread
     _finished = Signal(str)
     _logLoaded = Signal()
+    _periphSnapshot = Signal(object, object, object)
+
+    PERIPH_POLL_INTERVAL_MS = 60_000
 
     def __init__(self) -> None:
         super().__init__()
@@ -75,9 +92,14 @@ class Backend(QObject):
         self._pending_mode: tuple[float, str] | None = None
         self._kbd_saved = self._load_kbd_saved()
         self._hist_at = 0.0
+        self._periph_monitor = periph_battery.PeripheralMonitor()
+        self._bt_cache: list[dict] = []
+        self._pbat_cache: list[dict] = []
+        self._periph_bat_busy = False
         self._snapshot.connect(self._apply)
         self._finished.connect(self._done)
         self._logLoaded.connect(self.logChanged)
+        self._periphSnapshot.connect(self._apply_periph_batteries)
         self._timer = QTimer(self)
         self._settings = self._load_settings()
         self._welcome_open = not self._settings.get("onboarded", False)
@@ -90,6 +112,12 @@ class Backend(QObject):
         self._mode_timer.setInterval(1000)
         self._mode_timer.timeout.connect(self._watch_mode)
         self._mode_timer.start()
+        # Continuous 60-second peripheral battery timer (keeps running even while hidden in tray)
+        self._periph_bat_timer = QTimer(self)
+        self._periph_bat_timer.setInterval(self.PERIPH_POLL_INTERVAL_MS)
+        self._periph_bat_timer.timeout.connect(self._poll_peripheral_batteries)
+        self._periph_bat_timer.start()
+        self._poll_peripheral_batteries()
         self.refresh()
         if session_state.has_saved():
             self._restore_session_on_start()
@@ -309,6 +337,7 @@ class Backend(QObject):
         self._settings["lang"] = value
         self._save_settings()
         self.langChanged.emit()
+        self.periphBatteriesChanged.emit()
         self._sync_profiles_now()
         self.refresh()
 
@@ -414,20 +443,73 @@ class Backend(QObject):
         self.settingsChanged.emit()
         self.refresh()
 
-    def _bluetooth_and_periph_batteries(self, lang: str) -> tuple[list, list]:
-        now = time.monotonic()
-        if now - getattr(self, "_bt_at", -999) > 20:
-            self._bt_at = now
-            raw_bt = bluetooth.connected_devices()
-            bt_list = [{"name": d["name"], "battery": -1 if d["battery"] is None else d["battery"],
-                        "icon": d.get("icon", "")} for d in raw_bt]
-            raw_bats = periph_battery.collect(bluetooth_devices=bt_list)
-            self._bt_cache = [{"name": d["name"], "battery": d["battery"]}
-                              for d in periph_battery.enrich_bluetooth(bt_list, raw_bats)]
-            self._pbat_cache = raw_bats
-        return list(getattr(self, "_bt_cache", [])), viewmodel.periph_batteries_view(
-            getattr(self, "_pbat_cache", []), lang
+    @Property("QVariantList", notify=periphBatteriesChanged)
+    def peripheralBatteries(self) -> list:
+        return viewmodel.periph_batteries_view(self._pbat_cache, self._lang())
+
+    def _poll_peripheral_batteries(self) -> None:
+        """Poll all 3 peripheral battery tiers asynchronously in QThreadPool (runs every 60s, even in tray)."""
+        if self._closing or self._periph_bat_busy:
+            return
+        self._periph_bat_busy = True
+
+        def work() -> None:
+            bt_enriched: list[dict] = []
+            raw_bats: list[dict] = []
+            alerts: list[dict] = []
+            try:
+                raw_bt = bluetooth.connected_devices()
+                bt_list = [
+                    {
+                        "name": d["name"],
+                        "battery": -1 if d["battery"] is None else d["battery"],
+                        "icon": d.get("icon", ""),
+                        "mac": d.get("mac", ""),
+                    }
+                    for d in raw_bt
+                ]
+                raw_bats, alerts = self._periph_monitor.poll(bluetooth_devices=bt_list)
+                bt_enriched = [
+                    {"name": d["name"], "battery": d["battery"]}
+                    for d in periph_battery.enrich_bluetooth(bt_list, raw_bats)
+                ]
+            except Exception:
+                pass
+            self._safe_emit(self._periphSnapshot, bt_enriched, raw_bats, alerts)
+
+        QThreadPool.globalInstance().start(_PeriphPollTask(work))
+
+    @Slot(object, object, object)
+    def _apply_periph_batteries(self, bt_enriched, raw_bats, alerts) -> None:
+        self._periph_bat_busy = False
+        if self._closing:
+            return
+        self._bt_cache = list(bt_enriched or [])
+        self._pbat_cache = list(raw_bats or [])
+        lang = self._lang()
+        view_list = viewmodel.periph_batteries_view(self._pbat_cache, lang)
+        self._state = dict(
+            self._state,
+            bluetooth=list(self._bt_cache),
+            periphBatteries=view_list,
         )
+        self.periphBatteriesChanged.emit()
+        self.stateChanged.emit()
+
+        for dev in alerts or []:
+            name = str(dev.get("name") or "")
+            pct = dev.get("percent", 0)
+            title = i18n.tr("notify_periph_low_title", lang)
+            body = i18n.tr("notify_periph_low_body", lang, name=name, pct=pct)
+            self._log(body)
+            if self._settings.get("notify", True):
+                if shutil.which("notify-send") is not None:
+                    self._notify(title, body)
+                else:
+                    self._safe_emit(self.lowBatteryAlert, title, body)
+
+    def _bluetooth_and_periph_batteries(self, lang: str) -> tuple[list, list]:
+        return list(self._bt_cache), viewmodel.periph_batteries_view(self._pbat_cache, lang)
 
     @Property(str, notify=logChanged)
     def logText(self) -> str:
@@ -764,6 +846,7 @@ class Backend(QObject):
         self._closing = True
         self._timer.stop()
         self._mode_timer.stop()
+        self._periph_bat_timer.stop()
         self._idle.stop()
 
     @Slot(str, result=str)
