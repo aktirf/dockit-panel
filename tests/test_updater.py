@@ -96,32 +96,37 @@ def test_install_components_uses_strict_allowlist():
     assert ok2 is False and ran == []
 
 
-def test_sync_peripheral_profiles_validates_and_writes_without_root(tmp_path: Path):
-    valid_json = (
-        b'{"id":"demo-mouse","name":"Demo Mouse","category":"mouse","vid":"0x1234",'
-        b'"pids":{"dongle":["0x5678"]},"protocol":{"mode":"get_feature_report","report_id":2,"battery_byte":1}}'
+def test_sync_peripheral_profiles_validates_bundle_without_root(tmp_path: Path):
+    bundle_bytes = (
+        b'{"version":1,"protocols":[{"protocol_id":"demo","category":"mouse","protocol":'
+        b'{"mode":"get_feature_report","report_id":2,"battery_byte":1},"devices":'
+        b'[{"id":"demo-mouse","name":"Demo Mouse","vid":"0x1234","pids":{"dongle":["0x5678"]}}]}]}'
     )
-    listing = [
-        {"name": "demo-mouse.json", "download_url": "https://raw.githubusercontent.com/aktirf/dockit-panel/main/data/peripherals/demo-mouse.json"},
-        {"name": "../escape.json", "download_url": "https://raw.githubusercontent.com/aktirf/dockit-panel/main/data/peripherals/escape.json"},
-        {"name": "broken.json", "download_url": "https://raw.githubusercontent.com/aktirf/dockit-panel/main/data/peripherals/broken.json"},
-        {"name": "untrusted.json", "download_url": "https://evil.example.com/untrusted.json"},
-    ]
+    calls: list[str] = []
 
     def fake_bytes(url: str) -> bytes:
-        return valid_json if url.endswith("demo-mouse.json") else b"{not valid json"
+        calls.append(url)
+        return bundle_bytes
 
-    res = updater.sync_peripheral_profiles(target_dir=tmp_path, json_fetcher=lambda _u: listing, bytes_fetcher=fake_bytes)
+    res = updater.sync_peripheral_profiles(target_dir=tmp_path, bytes_fetcher=fake_bytes)
     assert res["ok"] is True
     assert res["updated"] == 1
     assert res["names"] == ["Demo Mouse"]
-    assert (tmp_path / "demo-mouse.json").is_file()
-    assert not (tmp_path / "broken.json").exists()
-    assert not (tmp_path.parent / "escape.json").exists()
+    assert len(calls) == 1  # single HTTP request!
+    assert (tmp_path / "bundle.json").is_file()
 
     # Second sync with identical bytes reports updated == 0
-    res2 = updater.sync_peripheral_profiles(target_dir=tmp_path, json_fetcher=lambda _u: listing, bytes_fetcher=fake_bytes)
+    res2 = updater.sync_peripheral_profiles(target_dir=tmp_path, bytes_fetcher=fake_bytes)
     assert res2["ok"] is True and res2["updated"] == 0
+
+    # Disallowed host and corrupted JSON are rejected safely
+    bad_host = updater.sync_peripheral_profiles(
+        target_dir=tmp_path, bundle_url="https://evil.example.com/bundle.json", bytes_fetcher=fake_bytes
+    )
+    assert bad_host["ok"] is False and bad_host["error"] == "disallowed_url"
+
+    bad_json = updater.sync_peripheral_profiles(target_dir=tmp_path, bytes_fetcher=lambda _u: b"{broken")
+    assert bad_json["ok"] is False
 
 
 def test_parse_release_list_skips_drafts_and_accepts_beta_prereleases():

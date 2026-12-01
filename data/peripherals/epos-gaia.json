@@ -1,12 +1,6 @@
 {
-  "id": "epos-h3pro-hybrid",
-  "name": "EPOS H3PRO Hybrid",
+  "protocol_id": "epos-gaia",
   "category": "headset",
-  "vid": "0x1395",
-  "pids": {
-    "dongle": ["0x0303"],
-    "usb": ["0x0101"]
-  },
   "usage_page": "0xffff",
   "protocol": {
     "mode": "write_read",
@@ -30,5 +24,16 @@
     "charging_on_usb": true,
     "sleeping_values": [0]
   },
-  "notes": "EPOS H3PRO Hybrid HID protocol (group 0x0012, cmd 0x0003) on interface 3 / usage_page 0xFFFF. Reports battery in 20% steps over USB cable (0x0101) and 2.4 GHz dongle (0x0303)."
+  "notes": "EPOS GAIA 107-byte HID frame (group 0x0012, cmd 0x0003 on usage_page 0xFFFF). Reports battery in 20% steps over USB cable and 2.4 GHz dongle.",
+  "devices": [
+    {
+      "id": "epos-h3pro-hybrid",
+      "name": "EPOS H3PRO Hybrid",
+      "vid": "0x1395",
+      "pids": {
+        "dongle": ["0x0303"],
+        "usb": ["0x0101"]
+      }
+    }
+  ]
 }
