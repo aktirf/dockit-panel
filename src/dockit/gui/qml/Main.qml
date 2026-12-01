@@ -883,6 +883,11 @@ Window {
                         }
                         Btn {
                             implicitHeight: 30
+                            text: Theme.tr("refresh_btn")
+                            onClicked: backend.refreshPeripherals()
+                        }
+                        Btn {
+                            implicitHeight: 30
                             text: Theme.tr("open_peripherals")
                             onClicked: win.page = "peripherals"
                         }

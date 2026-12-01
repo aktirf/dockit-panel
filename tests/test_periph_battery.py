@@ -417,6 +417,25 @@ def test_tray_tooltip_includes_peripherals_and_hides_when_empty():
     assert "HATOR Stellar Wireless: 76% 💤 (2.4G)" == lines[1]
     assert "EPOS H3PRO Hybrid: 62% ⚡ (USB)" == lines[2]
 
+    # Full rich tooltip: dynamic mode + laptop battery + active scenario + peripheral devices
+    all_modes = {m["id"]: m["name"] for m in vm.modes_for_lang("ru", has_dynamic=True)}
+    rich_state = {
+        "currentMode": "dynamic",
+        "cpu": {"temp": "52"},
+        "gpu": {"asleep": True},
+        "battery": {"percent": 94, "source": "От сети", "left": ""},
+        "scenario": "games",
+        "scenarios": [{"id": "games", "name": "Игры"}, {"id": "auto", "name": "Авто"}],
+        "periphBatteries": periphs,
+    }
+    rich_lines = tray.format_tooltip(rich_state, all_modes, lang="ru").splitlines()
+    assert rich_lines == [
+        f"DOCKIT · {all_modes['dynamic']} · CPU 52 °C · GPU спит",
+        "Батарея: 94% (От сети) · Игры",
+        "HATOR Stellar Wireless: 76% 💤 (2.4G)",
+        "EPOS H3PRO Hybrid: 62% ⚡ (USB)",
+    ]
+
 
 def test_probe_hid_with_and_without_hidapi(tmp_path: Path):
     # Without hidapi: falls back to /sys/class/hidraw uevent listing

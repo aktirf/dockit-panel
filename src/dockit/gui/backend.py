@@ -58,7 +58,8 @@ class Backend(QObject):
     _periphSnapshot = Signal(object, object, object)
     _updaterDone = Signal(object, str, bool)
 
-    PERIPH_POLL_INTERVAL_MS = 60_000
+    PERIPH_POLL_VISIBLE_MS = 10_000
+    PERIPH_POLL_TRAY_MS = 30_000
 
     def __init__(self) -> None:
         super().__init__()
@@ -98,6 +99,7 @@ class Backend(QObject):
         self._bt_cache: list[dict] = []
         self._pbat_cache: list[dict] = []
         self._periph_bat_busy = False
+        self._periph_poll_queued = False
         self._latest_release = None
         self._updater_busy = False
         self._updater_state: dict = {}
@@ -119,9 +121,11 @@ class Backend(QObject):
         self._mode_timer.setInterval(1000)
         self._mode_timer.timeout.connect(self._watch_mode)
         self._mode_timer.start()
-        # Continuous 60-second peripheral battery timer (keeps running even while hidden in tray)
+        # Adaptive peripheral battery timer: 10s while visible, 30s when minimized to tray
         self._periph_bat_timer = QTimer(self)
-        self._periph_bat_timer.setInterval(self.PERIPH_POLL_INTERVAL_MS)
+        self._periph_bat_timer.setInterval(
+            self.PERIPH_POLL_VISIBLE_MS if self._window_visible else self.PERIPH_POLL_TRAY_MS
+        )
         self._periph_bat_timer.timeout.connect(self._poll_peripheral_batteries)
         self._periph_bat_timer.start()
         self._poll_peripheral_batteries()
@@ -368,6 +372,8 @@ class Backend(QObject):
         # When hidden in tray, slow down polling so DOCKIT saves battery while still running auto rules.
         secs = base if self._window_visible else max(10, base)
         self._timer.setInterval(secs * 1000)
+        p_ms = self.PERIPH_POLL_VISIBLE_MS if self._window_visible else self.PERIPH_POLL_TRAY_MS
+        self._periph_bat_timer.setInterval(p_ms)
 
     def setWindowVisible(self, visible: bool) -> None:
         visible = bool(visible)
@@ -377,6 +383,7 @@ class Backend(QObject):
         self._sync_timer_interval()
         if visible:
             self.refresh()
+            self._poll_peripheral_batteries()
 
     @Slot(int)
     def setInterval(self, seconds: int) -> None:
@@ -456,8 +463,18 @@ class Backend(QObject):
     def peripheralBatteries(self) -> list:
         return viewmodel.periph_batteries_view(self._pbat_cache, self._lang())
 
+    @Slot()
+    def refreshPeripherals(self) -> None:
+        """Manually trigger an immediate async peripheral battery poll."""
+        if self._closing:
+            return
+        if self._periph_bat_busy:
+            self._periph_poll_queued = True
+            return
+        self._poll_peripheral_batteries()
+
     def _poll_peripheral_batteries(self) -> None:
-        """Poll all 3 peripheral battery tiers asynchronously in QThreadPool (runs every 60s, even in tray)."""
+        """Poll all 3 peripheral battery tiers asynchronously in QThreadPool (10s visible / 30s tray)."""
         if self._closing or self._periph_bat_busy:
             return
         self._periph_bat_busy = True
@@ -516,6 +533,9 @@ class Backend(QObject):
                     self._notify(title, body)
                 else:
                     self._safe_emit(self.lowBatteryAlert, title, body)
+        if self._periph_poll_queued:
+            self._periph_poll_queued = False
+            self._poll_peripheral_batteries()
 
     def _bluetooth_and_periph_batteries(self, lang: str) -> tuple[list, list]:
         return list(self._bt_cache), viewmodel.periph_batteries_view(self._pbat_cache, lang)
@@ -1230,6 +1250,10 @@ class Backend(QObject):
                     self._pending_mode = None
                 else:
                     state["currentMode"] = target
+            # Keep the freshest async peripheral battery & Bluetooth snapshot rather than
+            # overwriting it with an older cache captured when `_collect()` started.
+            state["bluetooth"] = list(self._bt_cache)
+            state["periphBatteries"] = viewmodel.periph_batteries_view(self._pbat_cache, self._lang())
             self._state = state
             self.stateChanged.emit()
         if self._refresh_queued:
