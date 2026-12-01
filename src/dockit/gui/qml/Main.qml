@@ -137,7 +137,14 @@ Window {
                 Item { Layout.fillHeight: true }
 
                 NavItem { compact: win.compactNav; icon: "pulse"; text: Theme.tr("nav_diagnostics"); badge: win.problems; active: win.page === "diagnostics"; onClicked: win.page = "diagnostics" }
-                NavItem { compact: win.compactNav; icon: "sliders"; text: Theme.tr("nav_settings"); active: win.page === "settings"; onClicked: win.page = "settings" }
+                NavItem {
+                    compact: win.compactNav
+                    icon: "sliders"
+                    text: Theme.tr("nav_settings")
+                    badge: (backend && backend.updaterState && backend.updaterState.available === true) ? 1 : 0
+                    active: win.page === "settings"
+                    onClicked: win.page = "settings"
+                }
             }
         }
 
