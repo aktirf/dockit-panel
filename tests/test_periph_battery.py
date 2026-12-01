@@ -267,7 +267,10 @@ def test_load_bundled_hator_profile_and_parse_reports():
 
 
 def test_hid_polling_mock_and_permission_error_handling():
-    hator = pb.load_profiles([Path(__file__).resolve().parents[1] / "data/peripherals"])[0]
+    hator = next(
+        p for p in pb.load_profiles([Path(__file__).resolve().parents[1] / "data/peripherals"])
+        if p.id == "hator-stellar-wireless"
+    )
 
     class FakeHandle:
         def __init__(self, path, responses):
@@ -452,4 +455,34 @@ def test_probe_hid_with_and_without_hidapi(tmp_path: Path):
     assert "379a:3608" in out_hid and "usage_page=0xff02" in out_hid
     assert "Feature 0x08 (3B): 08 4b 01" in out_hid
     assert "60-dockit-peripherals.rules" in out_hid
+
+
+def test_epos_h3pro_hybrid_profile_usb_and_dongle():
+    repo_profiles_dir = Path(__file__).resolve().parents[1] / "data/peripherals"
+    profiles = pb.load_profiles([repo_profiles_dir])
+    epos = next(p for p in profiles if p.id == "epos-h3pro-hybrid")
+    assert epos.vid == 0x1395
+    assert 0x0101 in epos.usb_pids and 0x0303 in epos.dongle_pids
+    assert epos.request_length == 107
+
+    # Exact captured reply from EPOS H3PRO over USB cable at 100%
+    rep_usb_100 = [1, 0xEB, 0xFE, 1, 0, 4, 0, 0, 0, 6, 0, 0xF8, 0, 0x12, 0, 0x03, 0, 100, 0] + [0] * 88
+    assert pb.parse_hid_report(epos, rep_usb_100, transport="usb") == (100, "full")
+
+    # USB cable charging at 60%
+    rep_usb_60 = list(rep_usb_100)
+    rep_usb_60[17] = 60
+    assert pb.parse_hid_report(epos, rep_usb_60, transport="usb") == (60, "charging")
+
+    # 2.4 GHz dongle discharging at 80%
+    rep_dongle_80 = list(rep_usb_100)
+    rep_dongle_80[7] = 4
+    rep_dongle_80[17] = 80
+    assert pb.parse_hid_report(epos, rep_dongle_80, transport="dongle") == (80, "discharging")
+
+    # Unrelated notification packet (type 0x0110) must be ignored
+    rep_notif = list(rep_usb_100)
+    rep_notif[5] = 0x10
+    assert pb.parse_hid_report(epos, rep_notif, transport="usb") is None
+
 
