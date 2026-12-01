@@ -7,8 +7,9 @@ KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="379a", ATTRS{idProduct
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="379a", ATTRS{idProduct}=="3607", TAG+="uaccess"
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="379a", ATTRS{idProduct}=="3609", TAG+="uaccess"
 
-# EPOS H3PRO Hybrid (DSEA A/S 2.4 GHz USB dongle / wired USB)
+# EPOS H3PRO Hybrid (DSEA A/S wired USB 0x0101 & 2.4 GHz dongle 0x0303)
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1395", ATTRS{idProduct}=="0101", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1395", ATTRS{idProduct}=="0303", TAG+="uaccess"
 
 # Common wireless gaming headsets & mice supported by headsetcontrol / hidraw profiles
 # Logitech (046d), SteelSeries (1038), Corsair (1b1c), HyperX (0951 / 03f0), Razer (1532), Keychron (3434)

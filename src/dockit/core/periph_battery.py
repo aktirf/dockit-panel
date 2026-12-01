@@ -138,15 +138,19 @@ class HidProfile:
     mode: str = "get_feature_report"     # "get_feature_report" | "write_read"
     report_id: int = 0
     request: tuple[int, ...] = ()
+    dongle_request: tuple[int, ...] = ()
+    request_length: int = 0
     read_length: int = 64
     timeout_ms: int = 250
     response_report_id: int | None = None
+    response_match: tuple[tuple[int, int], ...] = ()
     battery_byte: int = 1
     battery_min: int = 0
     battery_max: int = 100
     charging_byte: int | None = None
     charging_mask: int = 1
     charging_value: int | None = None
+    charging_on_usb: bool = False
     sleeping_values: tuple[int, ...] = (0,)
     notes: str = ""
 
@@ -557,6 +561,17 @@ def parse_profile_dict(raw: dict[str, Any], fallback_id: str = "") -> HidProfile
 
     req_raw = proto.get("request") or []
     request = tuple(_parse_int(b) & 0xFF for b in req_raw) if isinstance(req_raw, list) else ()
+    dreq_raw = proto.get("dongle_request") or []
+    dongle_request = tuple(_parse_int(b) & 0xFF for b in dreq_raw) if isinstance(dreq_raw, list) else ()
+    req_len = max(0, _parse_int(proto.get("request_length", 0), 0))
+    rmatch_raw = proto.get("response_match") or {}
+    response_match: list[tuple[int, int]] = []
+    if isinstance(rmatch_raw, dict):
+        for k, v in rmatch_raw.items():
+            try:
+                response_match.append((_parse_int(k), _parse_int(v) & 0xFF))
+            except (ValueError, TypeError):
+                pass
     sleep_raw = proto.get("sleeping_values", [0])
     sleeping_values = tuple(_parse_int(v) for v in sleep_raw) if isinstance(sleep_raw, list) else (0,)
 
@@ -579,15 +594,19 @@ def parse_profile_dict(raw: dict[str, Any], fallback_id: str = "") -> HidProfile
         mode=mode,
         report_id=_parse_int(proto.get("report_id", 0)),
         request=request,
+        dongle_request=dongle_request,
+        request_length=req_len,
         read_length=max(2, _parse_int(proto.get("read_length", 64), 64)),
         timeout_ms=max(20, _parse_int(proto.get("timeout_ms", 250), 250)),
         response_report_id=_parse_int(resp_rid) if resp_rid is not None else None,
+        response_match=tuple(response_match),
         battery_byte=_parse_int(proto.get("battery_byte", 1), 1),
         battery_min=_parse_int(proto.get("battery_min", 0), 0),
         battery_max=_parse_int(proto.get("battery_max", 100), 100),
         charging_byte=_parse_int(charging_byte) if charging_byte is not None else None,
         charging_mask=_parse_int(proto.get("charging_mask", 1), 1),
         charging_value=_parse_int(charging_val) if charging_val is not None else None,
+        charging_on_usb=bool(proto.get("charging_on_usb", False)),
         sleeping_values=sleeping_values,
         notes=str(raw.get("notes") or ""),
     )
@@ -614,16 +633,32 @@ def load_profiles(dirs: list[Path] | None = None) -> list[HidProfile]:
     return list(by_id.values())
 
 
-def parse_hid_report(profile: HidProfile, report: list[int] | bytes | bytearray) -> tuple[int, str] | None:
+def _matches_response(profile: HidProfile, buf: list[int]) -> bool:
+    if not buf:
+        return False
+    if profile.response_report_id is not None and buf[0] != profile.response_report_id:
+        return False
+    for idx, expected in profile.response_match:
+        if idx < 0 or idx >= len(buf) or buf[idx] != expected:
+            return False
+    return True
+
+
+def parse_hid_report(
+    profile: HidProfile,
+    report: list[int] | bytes | bytearray,
+    *,
+    transport: str = "dongle",
+) -> tuple[int, str] | None:
     """Decode raw HID report bytes according to `profile` into `(percent, status)`.
 
-    Returns `None` if the report does not match `response_report_id` or is too short.
+    Returns `None` if the report does not match `response_report_id`/`response_match` or is too short.
     Returns `(0, "sleeping")` when the raw value indicates a sleeping radio module.
     """
     if not report:
         return None
     buf = list(report)
-    if profile.response_report_id is not None and buf[0] != profile.response_report_id:
+    if not _matches_response(profile, buf):
         return None
     if profile.battery_byte < 0 or profile.battery_byte >= len(buf):
         return None
@@ -636,6 +671,8 @@ def parse_hid_report(profile: HidProfile, report: list[int] | bytes | bytearray)
             charging = (cbyte == profile.charging_value)
         else:
             charging = bool(cbyte & profile.charging_mask)
+    elif profile.charging_on_usb and transport == "usb":
+        charging = True
 
     if not charging and raw_val in profile.sleeping_values:
         return (0, "sleeping")
@@ -680,15 +717,18 @@ def _open_hid_handle(hid_mod, dev_info: dict):
     raise OSError("Unsupported hid module API")
 
 
-def _query_hid_device(handle, profile: HidProfile) -> list[int] | None:
+def _query_hid_device(handle, profile: HidProfile, transport: str = "dongle") -> list[int] | None:
     if profile.mode == "get_feature_report":
         data = handle.get_feature_report(profile.report_id, profile.read_length)
         return list(data) if data else None
     # write_read mode
-    payload = bytes(profile.request) if profile.request else bytes([profile.report_id])
-    handle.write(payload)
-    # Try up to 2 reads in case an unrelated input report is queued first
-    for _ in range(2):
+    seq = profile.dongle_request if (transport == "dongle" and profile.dongle_request) else profile.request
+    payload = bytearray(seq) if seq else bytearray([profile.report_id])
+    if profile.request_length > len(payload):
+        payload.extend(b"\x00" * (profile.request_length - len(payload)))
+    handle.write(bytes(payload))
+    # Try up to 4 reads in case unrelated input/notification reports are queued first
+    for _ in range(4):
         try:
             data = handle.read(profile.read_length, profile.timeout_ms)
         except TypeError:
@@ -696,7 +736,7 @@ def _query_hid_device(handle, profile: HidProfile) -> list[int] | None:
         if not data:
             return None
         buf = list(data)
-        if profile.response_report_id is None or buf[0] == profile.response_report_id:
+        if _matches_response(profile, buf):
             return buf
     return None
 
@@ -744,9 +784,9 @@ def read_hid_batteries(
                 try:
                     handle = _open_hid_handle(hid_mod, info)
                     any_opened = True
-                    raw = _query_hid_device(handle, prof)
+                    raw = _query_hid_device(handle, prof, transport=transport)
                     if raw:
-                        decoded = parse_hid_report(prof, raw)
+                        decoded = parse_hid_report(prof, raw, transport=transport)
                         if decoded is not None:
                             pct, status = decoded
                             matched_dev = PeripheralDevice(
