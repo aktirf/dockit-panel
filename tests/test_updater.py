@@ -122,3 +122,15 @@ def test_sync_peripheral_profiles_validates_and_writes_without_root(tmp_path: Pa
     # Second sync with identical bytes reports updated == 0
     res2 = updater.sync_peripheral_profiles(target_dir=tmp_path, json_fetcher=lambda _u: listing, bytes_fetcher=fake_bytes)
     assert res2["ok"] is True and res2["updated"] == 0
+
+
+def test_parse_release_list_skips_drafts_and_accepts_beta_prereleases():
+    releases = [
+        {"tag_name": "v0.16.0", "draft": True, "prerelease": True, "assets": []},
+        {"tag_name": "v0.15.0", "draft": False, "prerelease": True, "assets": []},
+        {"tag_name": "v0.14.3", "draft": False, "prerelease": True, "assets": []},
+    ]
+    info, state = updater.check_latest_release("0.14.3", fetcher=lambda _u: releases)
+    assert info is not None and info.tag == "v0.15.0"
+    assert state["available"] is True and state["latest"] == "0.15.0"
+
